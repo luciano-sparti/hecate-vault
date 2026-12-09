@@ -57,12 +57,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: RustSec Security Audit
-        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cargo Deny (Advisories, Licenses, Bans, Sources)
+      - name: Cargo Deny (RustSec Advisories, Licenses, Bans, Sources)
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           arguments: --locked
