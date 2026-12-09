@@ -1,6 +1,8 @@
 use anyhow::{anyhow, Result};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
+use rand::RngCore;
+use zeroize::Zeroize;
 
 /// An Ed25519 keypair for signing Core policy envelopes and attestation tokens.
 #[derive(Debug, Clone)]
@@ -11,8 +13,10 @@ pub struct PolicySigner {
 impl PolicySigner {
     /// Generate a new random Ed25519 signing key.
     pub fn generate() -> Self {
-        let mut csprng = OsRng;
-        let signing_key = SigningKey::generate(&mut csprng);
+        let mut secret = [0u8; 32];
+        OsRng.fill_bytes(&mut secret);
+        let signing_key = SigningKey::from_bytes(&secret);
+        secret.zeroize();
         Self { signing_key }
     }
 
@@ -44,7 +48,7 @@ impl PolicySigner {
     /// Sign a payload slice (e.g. serialized policy envelope).
     pub fn sign(&self, message: &[u8]) -> Vec<u8> {
         let signature = self.signing_key.sign(message);
-        signature.to_vec()
+        signature.to_bytes().to_vec()
     }
 }
 

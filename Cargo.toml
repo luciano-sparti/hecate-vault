@@ -6,6 +6,7 @@ members = [
     "crates/hecate-core",
     "crates/hecate-agent",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.3.0"
@@ -31,7 +32,7 @@ argon2 = "0.5"
 zeroize = { version = "1.8", features = ["zeroize_derive", "alloc", "serde"] }
 rand = "0.8"
 sha2 = "0.10"
-ed25519-dalek = { version = "2.1", features = ["rand_core", "serde"] }
+ed25519-dalek = { version = "3.0", features = ["serde", "zeroize"] }
 keyring = "3.2"
 libc = "0.2"
 
