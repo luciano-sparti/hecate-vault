@@ -9,7 +9,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 authors = ["Luciano Sparti <https://github.com/luciano-sparti>"]
 license = "MIT OR Apache-2.0"
@@ -21,10 +21,10 @@ categories = ["cryptography", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal Workspace Crates
-hecate-crypto = { version = "0.3.0", path = "crates/hecate-crypto" }
-hecate-protocol = { version = "0.3.0", path = "crates/hecate-protocol" }
-hecate-core = { version = "0.3.0", path = "crates/hecate-core" }
-hecate-agent = { version = "0.3.0", path = "crates/hecate-agent" }
+hecate-crypto = { version = "0.3.1", path = "crates/hecate-crypto" }
+hecate-protocol = { version = "0.3.1", path = "crates/hecate-protocol" }
+hecate-core = { version = "0.3.1", path = "crates/hecate-core" }
+hecate-agent = { version = "0.3.1", path = "crates/hecate-agent" }
 
 # Cryptography & Security
 aes-gcm = "0.10"
