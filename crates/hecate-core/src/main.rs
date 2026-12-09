@@ -182,7 +182,7 @@ async fn main() -> Result<()> {
                         deny_root_unauthorized: deny_root,
                         rules: vec![rule],
                         policy_version: 1,
-                        updated_at: chrono::Utc::now().timestamp(),
+                        updated_at: jiff::Timestamp::now().as_second(),
                     };
 
                     let pol_id = state.policy_store.add_or_update_policy(policy);

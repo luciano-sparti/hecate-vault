@@ -126,7 +126,7 @@ async fn main() -> Result<()> {
             println!("{}", "=== Hecate Agent Status ===".cyan().bold());
             println!("  Agent ID: {}", config.agent_id.yellow());
             println!("  Core Endpoint: {}", config.core_url.cyan());
-            println!("  Cert Expiration: {}", chrono::DateTime::from_timestamp(config.cert_expires_at, 0).unwrap_or_default());
+            println!("  Cert Expiration: {}", jiff::Timestamp::from_second(config.cert_expires_at).unwrap_or_default());
 
             let mut sync_engine = PolicySynchronizer::new(config.core_signing_public_key_hex);
             let _ = sync_engine.load_from_file(&policies_file);

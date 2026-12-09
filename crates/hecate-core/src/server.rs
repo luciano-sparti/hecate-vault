@@ -273,7 +273,7 @@ impl HsmCryptoService for HecateCoreServer {
 
         Ok(Response::new(DestroyKeyResponse {
             success: true,
-            destroyed_at: chrono::Utc::now().timestamp(),
+            destroyed_at: jiff::Timestamp::now().as_second(),
         }))
     }
 }

@@ -106,7 +106,7 @@ impl InternalCertificateAuthority {
 
         let client_cert_pem = cert.pem();
         let client_key_pem = client_key_pair.serialize_pem();
-        let expires_at = chrono::Utc::now().timestamp() + (90 * 86400); // 90 days
+        let expires_at = jiff::Timestamp::now().as_second() + (90 * 86400); // 90 days
 
         Ok((client_cert_pem, client_key_pem, expires_at))
     }
@@ -130,7 +130,7 @@ mod tests {
         let (cert_pem, key_pem, expires_at) = ca.issue_client_certificate("node-test", "agent-101")?;
         assert!(cert_pem.contains("BEGIN CERTIFICATE"));
         assert!(key_pem.contains("BEGIN PRIVATE KEY"));
-        assert!(expires_at > chrono::Utc::now().timestamp());
+        assert!(expires_at > jiff::Timestamp::now().as_second());
 
         // 3. Load existing CA from disk
         let loaded_ca = InternalCertificateAuthority::generate_or_load(&pki_path)?;

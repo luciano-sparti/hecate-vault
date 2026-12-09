@@ -39,7 +39,7 @@ impl AgentClient {
     ) -> Result<HeartbeatResponse> {
         let req = HeartbeatRequest {
             agent_id,
-            timestamp: chrono::Utc::now().timestamp(),
+            timestamp: jiff::Timestamp::now().as_second(),
             active_guard_points,
             agent_version: "0.2.0".to_string(),
         };
@@ -67,7 +67,7 @@ impl AgentClient {
     ) -> Result<ComplianceReportResponse> {
         let req = ComplianceReportRequest {
             agent_id,
-            timestamp: chrono::Utc::now().timestamp(),
+            timestamp: jiff::Timestamp::now().as_second(),
             items,
         };
         let res = self.inner.report_compliance(req).await?;

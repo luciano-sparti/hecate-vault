@@ -52,7 +52,10 @@ pub async fn run_tui(core_state: Arc<RwLock<crate::server::CoreState>>) -> Resul
 async fn run_app<B: ratatui::backend::Backend>(
     terminal: &mut Terminal<B>,
     app: &mut TuiApp,
-) -> Result<()> {
+) -> Result<()>
+where
+    B::Error: Send + Sync + 'static,
+{
     let tick_rate = Duration::from_millis(250);
 
     loop {
@@ -157,7 +160,7 @@ async fn run_app<B: ratatui::backend::Backend>(
                             };
 
                             app.modal = ModalState::CreatePolicy {
-                                id: format!("gp-{}", chrono::Utc::now().timestamp_subsec_millis()),
+                                id: format!("gp-{}", jiff::Timestamp::now().subsec_millisecond()),
                                 name: "Production DB Mount".to_string(),
                                 target_path: "/data/secure_mount".to_string(),
                                 backing_path: "/data/backing_store".to_string(),
@@ -483,7 +486,7 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                         allow: true,
                     }],
                     policy_version: 1,
-                    updated_at: chrono::Utc::now().timestamp(),
+                    updated_at: jiff::Timestamp::now().as_second(),
                 };
 
                 let mut state = core_state.write().await;
@@ -556,7 +559,7 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                 if let Some(p) = state.policy_store.get_policy_mut(policy_id) {
                     p.rules.push(rule);
                     p.policy_version += 1;
-                    p.updated_at = chrono::Utc::now().timestamp();
+                    p.updated_at = jiff::Timestamp::now().as_second();
                     let _ = state.audit_ledger.append("TUI_ADD_RULE", "admin-tui", &format!("Rule '{}' on policy {}", rule_id, policy_id));
                     let _ = state.persist();
                     app.set_notification(format!("Appended Rule '{}' to policy {}", rule_id, policy_id), false);

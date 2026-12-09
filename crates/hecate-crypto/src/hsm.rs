@@ -3,7 +3,7 @@ use crate::envelope::{
     decrypt_aes_gcm, encrypt_aes_gcm, generate_key_256, unwrap_key, wrap_key, KEY_SIZE_256,
 };
 use anyhow::{anyhow, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -88,7 +88,7 @@ impl SoftwareHsm {
 
         let key_id = format!("key-{}", hex::encode(&crate::envelope::generate_nonce_96()[..8]));
         let raw_key = generate_key_256();
-        let now = Utc::now().to_rfc3339();
+        let now = Timestamp::now().to_string();
 
         let metadata = HsmKeyMetadata {
             key_id: key_id.clone(),
@@ -203,7 +203,7 @@ impl SoftwareHsm {
         let new_key_bytes = generate_key_256();
         *key = new_key_bytes;
         metadata.current_version += 1;
-        metadata.updated_at = Utc::now().to_rfc3339();
+        metadata.updated_at = Timestamp::now().to_string();
 
         Ok(metadata.current_version)
     }
@@ -219,7 +219,7 @@ impl SoftwareHsm {
 
         *key = SecretBuffer::empty();
         metadata.state = KeyState::Destroyed;
-        metadata.updated_at = Utc::now().to_rfc3339();
+        metadata.updated_at = Timestamp::now().to_string();
 
         Ok(())
     }
