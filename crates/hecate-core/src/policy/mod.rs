@@ -1,5 +1,5 @@
 use anyhow::Result;
-use chrono::Utc;
+use jiff::Timestamp;
 use hecate_crypto::PolicySigner;
 use hecate_protocol::policy::{GuardPointPolicy, SignedPolicyEnvelope};
 use prost::Message;
@@ -51,7 +51,7 @@ impl PolicyStore {
     pub fn add_or_update_policy(&mut self, mut policy: GuardPointPolicy) -> String {
         self.sequence_number += 1;
         policy.policy_version += 1;
-        policy.updated_at = Utc::now().timestamp();
+        policy.updated_at = Timestamp::now().as_second();
         let id = policy.policy_id.clone();
         self.policies.insert(id.clone(), policy);
         id
@@ -80,7 +80,7 @@ impl PolicyStore {
             policy.encode(&mut payload_bytes)?;
 
             self.sequence_number += 1;
-            let timestamp = Utc::now().timestamp();
+            let timestamp = Timestamp::now().as_second();
 
             let mut sign_message = payload_bytes.clone();
             sign_message.extend_from_slice(&timestamp.to_be_bytes());

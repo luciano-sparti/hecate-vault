@@ -9,7 +9,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 authors = ["Luciano Sparti <https://github.com/luciano-sparti>"]
 license = "MIT OR Apache-2.0"
@@ -21,10 +21,10 @@ categories = ["cryptography", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal Workspace Crates
-hecate-crypto = { version = "0.3.1", path = "crates/hecate-crypto" }
-hecate-protocol = { version = "0.3.1", path = "crates/hecate-protocol" }
-hecate-core = { version = "0.3.1", path = "crates/hecate-core" }
-hecate-agent = { version = "0.3.1", path = "crates/hecate-agent" }
+hecate-crypto = { version = "0.3.2", path = "crates/hecate-crypto" }
+hecate-protocol = { version = "0.3.2", path = "crates/hecate-protocol" }
+hecate-core = { version = "0.3.2", path = "crates/hecate-core" }
+hecate-agent = { version = "0.3.2", path = "crates/hecate-agent" }
 
 # Cryptography & Security
 aes-gcm = "0.10"
@@ -37,10 +37,10 @@ keyring = "3.2"
 libc = "0.2"
 
 # Protocol & gRPC
-prost = "0.13"
-tonic = { version = "0.12", features = ["tls", "transport"] }
-tonic-build = "0.12"
-prost-build = "0.13"
+prost = "0.14"
+tonic = { version = "0.14", features = ["tls-ring", "transport"] }
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
 tokio = { version = "1.40", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 
@@ -48,13 +48,13 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 clap = { version = "4.5", features = ["derive", "env"] }
 clap_complete = "4.5"
 colored = "2.1"
-ratatui = "0.29"
+ratatui = { version = "0.30", default-features = false, features = ["all-widgets", "crossterm_0_28", "underline-color"] }
 crossterm = { version = "0.28", features = ["event-stream"] }
 
 # Serialization & Storage
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = "1.1"
 hex = "0.4"
 tempfile = "3.10"
 fd-lock = "4.0"

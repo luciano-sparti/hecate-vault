@@ -44,7 +44,7 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
                 Cell::from(Span::styled(&agent.os_info, Theme::muted())),
                 Cell::from(Span::styled(
                     if agent.last_heartbeat > 0 {
-                        format!("{}s ago", chrono::Utc::now().timestamp().saturating_sub(agent.last_heartbeat))
+                        format!("{}s ago", jiff::Timestamp::now().as_second().saturating_sub(agent.last_heartbeat))
                     } else {
                         "Never".to_string()
                     },

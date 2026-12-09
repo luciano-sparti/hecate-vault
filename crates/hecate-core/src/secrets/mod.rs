@@ -34,7 +34,7 @@ impl VaultDatabase {
         Self {
             vault_name: vault_name.to_string(),
             version: "2.0.0".to_string(),
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at: jiff::Timestamp::now().to_string(),
             kdf_salt_hex,
             root_provider,
             encrypted_hsm_state_hex: None,

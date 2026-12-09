@@ -104,7 +104,7 @@ mod tests {
         let mut payload_bytes = Vec::new();
         policy.encode(&mut payload_bytes)?;
 
-        let timestamp = chrono::Utc::now().timestamp();
+        let timestamp = jiff::Timestamp::now().as_second();
         let seq: u32 = 1;
 
         let mut sign_message = payload_bytes.clone();

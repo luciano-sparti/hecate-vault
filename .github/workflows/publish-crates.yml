@@ -1,0 +1,47 @@
+name: publish-crates
+
+# Publish Hecate Vault workspace crates to crates.io in dependency order.
+# Triggered MANUALLY (Actions -> publish-crates -> Run workflow) after a
+# GitHub Release is confirmed and CARGO_REGISTRY_TOKEN is configured.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish hecate-vault crates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Fail if CARGO_REGISTRY_TOKEN is not set
+        run: |
+          if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
+            echo "::error::CARGO_REGISTRY_TOKEN secret is not set. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+      - name: Publish workspace crates to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          for crate in hecate-crypto hecate-protocol hecate-agent hecate-core; do
+            cargo publish -p "${crate}" --locked --token "${CARGO_REGISTRY_TOKEN}"
+            sleep 15
+          done

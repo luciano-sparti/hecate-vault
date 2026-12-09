@@ -90,7 +90,7 @@ async fn test_full_lifecycle_core_and_agent_e2e() -> Result<()> {
             allow: true,
         }],
         policy_version: 1,
-        updated_at: chrono::Utc::now().timestamp(),
+        updated_at: jiff::Timestamp::now().as_second(),
     };
     policy_store.add_or_update_policy(policy.clone());
 

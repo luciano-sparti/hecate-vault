@@ -14,13 +14,12 @@ description = "Protobuf contracts and shared schemas for Hecate"
 [dependencies]
 prost.workspace = true
 tonic.workspace = true
+tonic-prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-chrono.workspace = true
 hex.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 
 [build-dependencies]
-tonic-build.workspace = true
-prost-build.workspace = true
+tonic-prost-build.workspace = true

@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use hecate_protocol::admin::AgentInfo;
 use hecate_protocol::agent::GuardPointCompliance;
 use rand::{thread_rng, RngCore};
@@ -73,7 +73,7 @@ impl AgentRegistry {
         let mut token_bytes = [0u8; 16];
         thread_rng().fill_bytes(&mut token_bytes);
         let token_str = format!("HCT-TKN-{}", hex::encode(token_bytes));
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
 
         let token = EnrollmentToken {
             token: token_str.clone(),
@@ -97,7 +97,7 @@ impl AgentRegistry {
             return Err(anyhow!("Enrollment token has already been consumed"));
         }
 
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         if now > token.expires_at {
             return Err(anyhow!("Enrollment token has expired"));
         }
@@ -115,7 +115,7 @@ impl AgentRegistry {
         hostname: String,
         os_info: String,
     ) -> RegisteredAgent {
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let agent = RegisteredAgent {
             agent_id: agent_id.clone(),
             hostname,
@@ -141,7 +141,7 @@ impl AgentRegistry {
             return Err(anyhow!("Agent certificate has been revoked"));
         }
 
-        agent.last_heartbeat = Utc::now().timestamp();
+        agent.last_heartbeat = Timestamp::now().as_second();
         Ok(())
     }
 
@@ -162,7 +162,7 @@ impl AgentRegistry {
             "COMPLIANT".to_string()
         };
         agent.latest_compliance_items = items;
-        agent.last_heartbeat = Utc::now().timestamp();
+        agent.last_heartbeat = Timestamp::now().as_second();
 
         Ok(())
     }

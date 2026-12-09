@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -36,7 +36,7 @@ impl AuditEntry {
     }
 
     pub fn new(index: u64, action: &str, actor: &str, details: &str, prev_hash: &str) -> Self {
-        let timestamp = Utc::now().to_rfc3339();
+        let timestamp = Timestamp::now().to_string();
         let entry_hash = Self::compute_hash(index, &timestamp, action, actor, details, prev_hash);
         Self {
             index,

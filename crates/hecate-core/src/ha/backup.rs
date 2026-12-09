@@ -31,7 +31,7 @@ pub fn create_dr_backup(
 
     let archive = DisasterRecoveryArchive {
         version: "2.0.0".to_string(),
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: jiff::Timestamp::now().to_string(),
         salt_hex: hex::encode(salt),
         nonce_hex: hex::encode(nonce),
         encrypted_payload_hex: hex::encode(ciphertext),
