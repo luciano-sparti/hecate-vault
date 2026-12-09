@@ -14,6 +14,7 @@
 [![Crates.io](https://img.shields.io/crates/v/hecate-core.svg?logo=rust)](https://crates.io/crates/hecate-core)
 [![Docs.rs](https://docs.rs/hecate-core/badge.svg)](https://docs.rs/hecate-core)
 [![CI](https://github.com/luciano-sparti/hecate-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/luciano-sparti/hecate-vault/actions)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/luciano-sparti/hecate-vault/badge)](https://scorecard.dev/viewer/?uri=github.com/luciano-sparti/hecate-vault)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 [![Rust: 2024 Edition](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Built with Ratatui](https://img.shields.io/badge/TUI-Ratatui%200.29-green.svg)](https://ratatui.rs)
@@ -440,6 +441,33 @@ cargo test --workspace
 # Run the complete end-to-end multi-process lifecycle test suite
 cargo test --test e2e_core_agent
 ```
+
+---
+
+## 🔗 Supply Chain & Release Verification
+
+Every tagged release (`v*.*.*`) is built in hardened GitHub Actions runners with SHA-pinned actions, least-privilege tokens, continuous `cargo-audit` / `cargo-deny` / Gitleaks gates, and produces verifiable supply-chain artifacts:
+
+- **SLSA Build Provenance & SPDX SBOM Attestations** (GitHub Artifact Attestations)
+- **Keyless Sigstore Cosign Bundles** (`.sigstore.json`) for the release archive and `SHA256SUMS`
+- **Continuous OpenSSF Scorecard** monitoring
+
+### Verify a Release Archive
+
+```bash
+# 1. Verify GitHub SLSA build provenance & SBOM attestation
+gh attestation verify hecate-vault-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz \
+  --owner luciano-sparti
+
+# 2. Verify keyless Sigstore Cosign bundle
+cosign verify-blob \
+  --bundle hecate-vault-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp "^https://github.com/luciano-sparti/hecate-vault/.github/workflows/release.yml@refs/tags/v" \
+  hecate-vault-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz
+```
+
+To report a security issue, see [SECURITY.md](SECURITY.md).
 
 ---
 
