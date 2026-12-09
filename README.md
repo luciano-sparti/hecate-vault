@@ -15,6 +15,7 @@
 [![Docs.rs](https://docs.rs/hecate-core/badge.svg)](https://docs.rs/hecate-core)
 [![CI](https://github.com/luciano-sparti/hecate-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/luciano-sparti/hecate-vault/actions)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/luciano-sparti/hecate-vault/badge)](https://scorecard.dev/viewer/?uri=github.com/luciano-sparti/hecate-vault)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17871/badge)](https://www.bestpractices.dev/projects/17871)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 [![Rust: 2024 Edition](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Built with Ratatui](https://img.shields.io/badge/TUI-Ratatui%200.29-green.svg)](https://ratatui.rs)
