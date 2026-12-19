@@ -11,10 +11,32 @@ updates:
     labels:
       - "dependencies"
       - "security"
+    ignore:
+      # Avoid auto-grouping breaking major and pre-1.0 minor API rewrites;
+      # security updates and compatible minor/patch updates still flow cleanly.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "aes-gcm"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "chacha20poly1305"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "argon2"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "rand"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "sha2"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "crossterm"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "rcgen"
+        update-types: ["version-update:semver-minor"]
     groups:
       rust-dependencies:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
