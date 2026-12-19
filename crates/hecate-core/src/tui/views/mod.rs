@@ -9,11 +9,11 @@ pub mod sidebar;
 use crate::tui::app::{ActiveTab, FocusArea, TuiApp};
 use crate::tui::modals::render_modals;
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
-use ratatui::Frame;
 
 pub fn render_ui(f: &mut Frame, app: &mut TuiApp, state_guard: &crate::server::CoreState) {
     let size = f.area();
@@ -75,7 +75,9 @@ pub fn render_ui(f: &mut Frame, app: &mut TuiApp, state_guard: &crate::server::C
         ActiveTab::Overview => dashboard::render_dashboard(f, app, body_chunks[1], state_guard),
         ActiveTab::Agents => agents::render_agents(f, app, body_chunks[1], state_guard),
         ActiveTab::Keys => keys::render_keys(f, app, body_chunks[1], state_guard),
-        ActiveTab::GuardPoints => guardpoints::render_guardpoints(f, app, body_chunks[1], state_guard),
+        ActiveTab::GuardPoints => {
+            guardpoints::render_guardpoints(f, app, body_chunks[1], state_guard)
+        }
         ActiveTab::Audit => audit::render_audit(f, app, body_chunks[1], state_guard),
         ActiveTab::Recovery => recovery::render_recovery(f, app, body_chunks[1], state_guard),
     }
@@ -87,7 +89,11 @@ pub fn render_ui(f: &mut Frame, app: &mut TuiApp, state_guard: &crate::server::C
         .border_style(Style::default().fg(Theme::BORDER_NORMAL));
 
     let footer_line = if let Some(notif) = &app.notification {
-        let style = if notif.is_error { Theme::danger() } else { Theme::success() };
+        let style = if notif.is_error {
+            Theme::danger()
+        } else {
+            Theme::success()
+        };
         Line::from(vec![
             Span::styled(" 📢 NOTIFICATION: ", Theme::shortcut_key()),
             Span::styled(&notif.message, style),

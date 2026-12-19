@@ -1,13 +1,18 @@
 use crate::tui::app::{FocusArea, TuiApp};
 use crate::tui::theme::Theme;
 use hecate_protocol::policy::{PermissionAction, SubjectType};
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table};
-use ratatui::Frame;
 
-pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_guardpoints(
+    f: &mut Frame,
+    app: &mut TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -43,15 +48,23 @@ pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_gua
                 Cell::from(Span::styled(&policy.target_path, Theme::normal())),
                 Cell::from(Span::styled(&policy.key_id, Theme::muted())),
                 Cell::from(deny_root_span),
-                Cell::from(Span::styled(format!("{}", policy.rules.len()), Theme::normal())),
-                Cell::from(Span::styled(format!("v{}", policy.policy_version), Theme::subtitle())),
+                Cell::from(Span::styled(
+                    format!("{}", policy.rules.len()),
+                    Theme::normal(),
+                )),
+                Cell::from(Span::styled(
+                    format!("v{}", policy.policy_version),
+                    Theme::subtitle(),
+                )),
             ])
             .style(row_style)
         })
         .collect();
 
     let border_style = if app.focus == FocusArea::MainContent {
-        Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(Theme::ACCENT)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Theme::BORDER_NORMAL)
     };
@@ -69,15 +82,26 @@ pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_gua
         ],
     )
     .header(
-        Row::new(vec!["ID", "POLICY NAME", "MOUNT TARGET", "BOUND KEK", "ROOT BLOCK", "RULES", "VER"])
-            .style(Theme::table_header()),
+        Row::new(vec![
+            "ID",
+            "POLICY NAME",
+            "MOUNT TARGET",
+            "BOUND KEK",
+            "ROOT BLOCK",
+            "RULES",
+            "VER",
+        ])
+        .style(Theme::table_header()),
     )
     .block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(border_style)
-            .title(Span::styled(" 📁 Guard Point Policies ([n] Create Policy | [a] Add Rule | [↑/↓] Select) ", Theme::subtitle())),
+            .title(Span::styled(
+                " 📁 Guard Point Policies ([n] Create Policy | [a] Add Rule | [↑/↓] Select) ",
+                Theme::subtitle(),
+            )),
     )
     .row_highlight_style(Theme::selected_row());
 
@@ -95,7 +119,10 @@ pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_gua
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(format!(" 📋 Policy Profile: {} ", policy.policy_id), Theme::subtitle()));
+            .title(Span::styled(
+                format!(" 📋 Policy Profile: {} ", policy.policy_id),
+                Theme::subtitle(),
+            ));
 
         let param_lines = vec![
             Line::from(vec![
@@ -123,7 +150,10 @@ pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_gua
                 Span::styled("Ed25519 Core Asymmetric Signed ✓", Theme::success()),
             ]),
         ];
-        f.render_widget(Paragraph::new(param_lines).block(param_block), detail_chunks[0]);
+        f.render_widget(
+            Paragraph::new(param_lines).block(param_block),
+            detail_chunks[0],
+        );
 
         // Right: Access Rules Table
         let rule_rows: Vec<Row> = policy
@@ -180,22 +210,35 @@ pub fn render_guardpoints(f: &mut Frame, app: &mut TuiApp, area: Rect, state_gua
             ],
         )
         .header(
-            Row::new(vec!["RULE ID", "SUBJECT (USER/PROCESS)", "ACTION", "DECISION"])
-                .style(Theme::table_header()),
+            Row::new(vec![
+                "RULE ID",
+                "SUBJECT (USER/PROCESS)",
+                "ACTION",
+                "DECISION",
+            ])
+            .style(Theme::table_header()),
         )
         .block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-                .title(Span::styled(" 🛡️ Access Control Rules Table ", Theme::subtitle())),
+                .title(Span::styled(
+                    " 🛡️ Access Control Rules Table ",
+                    Theme::subtitle(),
+                )),
         );
 
         f.render_widget(rules_table, detail_chunks[1]);
     } else {
-        let empty_p = Paragraph::new("No policies configured. Press [n] to create a new Guard Point policy.")
-            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded))
-            .style(Theme::muted());
+        let empty_p =
+            Paragraph::new("No policies configured. Press [n] to create a new Guard Point policy.")
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_type(BorderType::Rounded),
+                )
+                .style(Theme::muted());
         f.render_widget(empty_p, chunks[1]);
     }
 }

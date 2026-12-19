@@ -7,6 +7,12 @@ pub struct KeyCache {
     keys: RwLock<HashMap<String, SecretBuffer>>,
 }
 
+impl Default for KeyCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl KeyCache {
     pub fn new() -> Self {
         Self {

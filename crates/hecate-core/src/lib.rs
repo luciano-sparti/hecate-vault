@@ -10,13 +10,13 @@ pub mod server;
 pub mod tui;
 
 use anyhow::{Context, Result};
-use hecate_crypto::{
-    derive_key_argon2id, generate_salt, PolicySigner, SecretBuffer, SoftwareHsm,
-};
+use hecate_crypto::{PolicySigner, SecretBuffer, SoftwareHsm, derive_key_argon2id, generate_salt};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+
+pub const DEFAULT_MASTER_PASSPHRASE: &str = "default_master_passphrase_hecate_vault";
 
 pub fn resolve_base_dir(custom_dir: Option<String>) -> Result<PathBuf> {
     if let Some(dir) = custom_dir {
@@ -33,7 +33,23 @@ pub fn resolve_base_dir(custom_dir: Option<String>) -> Result<PathBuf> {
     }
 }
 
+/// Resolve Master Key passphrase from CLI flag, `HECATE_MASTER_PASSPHRASE` env var, or fallback default.
+pub fn resolve_master_passphrase(cli_override: Option<&str>) -> String {
+    cli_override
+        .map(ToOwned::to_owned)
+        .or_else(|| std::env::var("HECATE_MASTER_PASSPHRASE").ok())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_MASTER_PASSPHRASE.to_string())
+}
+
 pub fn load_or_init_core_state(base_dir: &Path) -> Result<Arc<RwLock<server::CoreState>>> {
+    load_or_init_core_state_with_passphrase(base_dir, None)
+}
+
+pub fn load_or_init_core_state_with_passphrase(
+    base_dir: &Path,
+    passphrase_override: Option<&str>,
+) -> Result<Arc<RwLock<server::CoreState>>> {
     let vault_storage = secrets::VaultStorage::new(base_dir.join("vault.json"));
     let vault_db = if vault_storage.exists() {
         vault_storage.load()?
@@ -43,13 +59,17 @@ pub fn load_or_init_core_state(base_dir: &Path) -> Result<Arc<RwLock<server::Cor
     };
 
     let salt = hex::decode(&vault_db.kdf_salt_hex).unwrap_or_else(|_| generate_salt());
-    let master_key = derive_key_argon2id(&SecretBuffer::from_str("default_master_passphrase_hecate_vault"), &salt)?;
+    let passphrase = resolve_master_passphrase(passphrase_override);
+    let master_key = derive_key_argon2id(&SecretBuffer::from_str(&passphrase), &salt)?;
 
     let mut hsm = SoftwareHsm::new();
     hsm.init(master_key)?;
 
-    if let (Some(enc_hex), Some(nonce_hex)) = (&vault_db.encrypted_hsm_state_hex, &vault_db.hsm_nonce_hex) {
-        let _ = hsm.import_encrypted_keys(enc_hex, nonce_hex);
+    if let (Some(enc_hex), Some(nonce_hex)) =
+        (&vault_db.encrypted_hsm_state_hex, &vault_db.hsm_nonce_hex)
+    {
+        hsm.import_encrypted_keys(enc_hex, nonce_hex)
+            .context("Failed to unlock HSM state (verify Master Key passphrase via --passphrase or HECATE_MASTER_PASSPHRASE)")?;
     }
 
     let policy_store = policy::PolicyStore::load_or_create(&base_dir.join("policies.json"))?;

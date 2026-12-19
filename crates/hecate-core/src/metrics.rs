@@ -2,8 +2,8 @@ use crate::server::CoreState;
 use anyhow::Result;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
@@ -71,7 +71,9 @@ impl HecateMetrics {
         {
             let map = self.access_denials.read().await;
             if map.is_empty() {
-                out.push_str("hecate_guard_access_denials_total{policy_id=\"none\",reason=\"none\"} 0\n");
+                out.push_str(
+                    "hecate_guard_access_denials_total{policy_id=\"none\",reason=\"none\"} 0\n",
+                );
             } else {
                 for (labels, val) in map.iter() {
                     out.push_str(&format!(
@@ -85,7 +87,9 @@ impl HecateMetrics {
         out.push('\n');
 
         // 3. Agent Heartbeats Total Counter
-        out.push_str("# HELP hecate_agent_heartbeats_total Total agent heartbeat ping messages processed\n");
+        out.push_str(
+            "# HELP hecate_agent_heartbeats_total Total agent heartbeat ping messages processed\n",
+        );
         out.push_str("# TYPE hecate_agent_heartbeats_total counter\n");
         out.push_str(&format!(
             "hecate_agent_heartbeats_total {}\n\n",
@@ -102,7 +106,10 @@ impl HecateMetrics {
         out.push_str("# HELP hecate_active_policies_total Total registered Guard Point policies\n");
         out.push_str("# TYPE hecate_active_policies_total gauge\n");
         let policy_count = state.policy_store.list_policies().len();
-        out.push_str(&format!("hecate_active_policies_total {}\n\n", policy_count));
+        out.push_str(&format!(
+            "hecate_active_policies_total {}\n\n",
+            policy_count
+        ));
 
         // 6. Registered Agents Gauge
         out.push_str("# HELP hecate_registered_agents_total Total enrolled agent nodes\n");
@@ -167,13 +174,23 @@ mod tests {
         let metrics = HecateMetrics::new();
         metrics.record_crypto_op("encrypt", "key-01").await;
         metrics.record_crypto_op("decrypt", "key-01").await;
-        metrics.record_access_denial("gp-db", "unauthorized_root").await;
+        metrics
+            .record_access_denial("gp-db", "unauthorized_root")
+            .await;
         metrics.record_heartbeat();
 
         let rendered = metrics.render_prometheus(&state).await;
-        assert!(rendered.contains("hecate_hsm_crypto_ops_total{operation=\"encrypt\",key_id=\"key-01\"} 1"));
-        assert!(rendered.contains("hecate_hsm_crypto_ops_total{operation=\"decrypt\",key_id=\"key-01\"} 1"));
-        assert!(rendered.contains("hecate_guard_access_denials_total{policy_id=\"gp-db\",reason=\"unauthorized_root\"} 1"));
+        assert!(
+            rendered
+                .contains("hecate_hsm_crypto_ops_total{operation=\"encrypt\",key_id=\"key-01\"} 1")
+        );
+        assert!(
+            rendered
+                .contains("hecate_hsm_crypto_ops_total{operation=\"decrypt\",key_id=\"key-01\"} 1")
+        );
+        assert!(rendered.contains(
+            "hecate_guard_access_denials_total{policy_id=\"gp-db\",reason=\"unauthorized_root\"} 1"
+        ));
         assert!(rendered.contains("hecate_agent_heartbeats_total 1"));
         assert!(rendered.contains("hecate_audit_chain_length"));
     }

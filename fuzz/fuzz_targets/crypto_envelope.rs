@@ -23,6 +23,6 @@ fuzz_target!(|data: &[u8]| {
         let (key_bytes, rest) = data.split_at(32);
         let (nonce, ciphertext) = rest.split_at(12);
         let key = SecretBuffer::from_slice(key_bytes);
-        let _ = decrypt_aes_gcm(&key, nonce, ciphertext, None);
+        let _ = decrypt_aes_gcm(&key, nonce, ciphertext, &[]);
     }
 });

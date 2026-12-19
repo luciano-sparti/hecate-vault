@@ -1,12 +1,17 @@
 use crate::tui::app::{FocusArea, TuiApp};
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table};
-use ratatui::Frame;
 
-pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_keys(
+    f: &mut Frame,
+    app: &mut TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -32,9 +37,15 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
 
             let state_span = match meta.state {
                 hecate_crypto::KeyState::Active => Span::styled("ACTIVE 🟢", Theme::success()),
-                hecate_crypto::KeyState::PreActive => Span::styled("PRE-ACTIVE 🟡", Theme::warning()),
-                hecate_crypto::KeyState::Deactivated => Span::styled("DEACTIVATED 🟡", Theme::warning()),
-                hecate_crypto::KeyState::Compromised => Span::styled("COMPROMISED 🔴", Theme::danger()),
+                hecate_crypto::KeyState::PreActive => {
+                    Span::styled("PRE-ACTIVE 🟡", Theme::warning())
+                }
+                hecate_crypto::KeyState::Deactivated => {
+                    Span::styled("DEACTIVATED 🟡", Theme::warning())
+                }
+                hecate_crypto::KeyState::Compromised => {
+                    Span::styled("COMPROMISED 🔴", Theme::danger())
+                }
                 hecate_crypto::KeyState::Destroyed => Span::styled("DESTROYED 💀", Theme::danger()),
             };
 
@@ -48,7 +59,10 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
                 Cell::from(Span::styled(&meta.key_id, Theme::normal())),
                 Cell::from(Span::styled(&meta.key_alias, Theme::title())),
                 Cell::from(Span::styled(key_type_str, Theme::normal())),
-                Cell::from(Span::styled(format!("v{}", meta.current_version), Theme::subtitle())),
+                Cell::from(Span::styled(
+                    format!("v{}", meta.current_version),
+                    Theme::subtitle(),
+                )),
                 Cell::from(state_span),
             ])
             .style(row_style)
@@ -56,7 +70,9 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
         .collect();
 
     let border_style = if app.focus == FocusArea::MainContent {
-        Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(Theme::ACCENT)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Theme::BORDER_NORMAL)
     };
@@ -80,7 +96,10 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(border_style)
-            .title(Span::styled(" 🔑 HSM Managed Keys ([n] Create Key | [r] Rotate Version | [↑/↓] Select) ", Theme::subtitle())),
+            .title(Span::styled(
+                " 🔑 HSM Managed Keys ([n] Create Key | [r] Rotate Version | [↑/↓] Select) ",
+                Theme::subtitle(),
+            )),
     )
     .row_highlight_style(Theme::selected_row());
 
@@ -98,7 +117,10 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(format!(" 📋 Key Profile: {} ", meta.key_alias), Theme::subtitle()));
+            .title(Span::styled(
+                format!(" 📋 Key Profile: {} ", meta.key_alias),
+                Theme::subtitle(),
+            ));
 
         let param_lines = vec![
             Line::from(vec![
@@ -122,14 +144,20 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
                 Span::styled("Tier-2 Key Encryption Key (KEK)", Theme::normal()),
             ]),
         ];
-        f.render_widget(Paragraph::new(param_lines).block(param_block), detail_chunks[0]);
+        f.render_widget(
+            Paragraph::new(param_lines).block(param_block),
+            detail_chunks[0],
+        );
 
         // Right: Version History & Usage
         let ver_block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(" 🔄 Version History & Rotation ", Theme::subtitle()));
+            .title(Span::styled(
+                " 🔄 Version History & Rotation ",
+                Theme::subtitle(),
+            ));
 
         let mut ver_lines = Vec::new();
         for v in (1..=meta.current_version).rev() {
@@ -150,7 +178,11 @@ pub fn render_keys(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &cr
         f.render_widget(Paragraph::new(ver_lines).block(ver_block), detail_chunks[1]);
     } else {
         let empty_p = Paragraph::new("No keys created yet. Press [n] to create a new HSM key.")
-            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded),
+            )
             .style(Theme::muted());
         f.render_widget(empty_p, chunks[1]);
     }

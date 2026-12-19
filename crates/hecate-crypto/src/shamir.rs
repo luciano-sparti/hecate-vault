@@ -1,6 +1,6 @@
 use crate::buffer::SecretBuffer;
-use anyhow::{anyhow, Result};
-use rand::{thread_rng, RngCore};
+use anyhow::{Result, anyhow};
+use rand::{RngCore, thread_rng};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -98,11 +98,15 @@ impl ShamirShare {
     pub fn from_formatted_string(s: &str) -> Result<Self> {
         let parts: Vec<&str> = s.trim().split('-').collect();
         if parts.len() != 6 || parts[0] != "HCT" || parts[1] != "SHR" {
-            return Err(anyhow!("Invalid Shamir share format. Expected 'HCT-SHR-k-n-id-hex'"));
+            return Err(anyhow!(
+                "Invalid Shamir share format. Expected 'HCT-SHR-k-n-id-hex'"
+            ));
         }
 
         let threshold: u8 = parts[2].parse().map_err(|_| anyhow!("Invalid threshold"))?;
-        let total: u8 = parts[3].parse().map_err(|_| anyhow!("Invalid total count"))?;
+        let total: u8 = parts[3]
+            .parse()
+            .map_err(|_| anyhow!("Invalid total count"))?;
         let id = u8::from_str_radix(parts[4], 16).map_err(|_| anyhow!("Invalid share id"))?;
         let data = hex::decode(parts[5]).map_err(|_| anyhow!("Invalid hex payload in share"))?;
 
@@ -116,11 +120,7 @@ impl ShamirShare {
 }
 
 /// Split a secret into `total` shares such that any `threshold` shares can reconstruct it.
-pub fn split_secret(
-    secret: &SecretBuffer,
-    threshold: u8,
-    total: u8,
-) -> Result<Vec<ShamirShare>> {
+pub fn split_secret(secret: &SecretBuffer, threshold: u8, total: u8) -> Result<Vec<ShamirShare>> {
     if threshold < 2 {
         return Err(anyhow!("Threshold must be at least 2"));
     }
@@ -135,7 +135,9 @@ pub fn split_secret(
     }
 
     let secret_bytes = secret.as_bytes();
-    let mut shares_data: Vec<Vec<u8>> = (0..total).map(|_| Vec::with_capacity(secret_bytes.len())).collect();
+    let mut shares_data: Vec<Vec<u8>> = (0..total)
+        .map(|_| Vec::with_capacity(secret_bytes.len()))
+        .collect();
     let mut rng = thread_rng();
 
     for &secret_byte in secret_bytes {
@@ -213,7 +215,9 @@ pub fn combine_shares(shares: &[ShamirShare]) -> Result<SecretBuffer> {
     }
 
     if used_shares.len() < threshold {
-        return Err(anyhow!("Duplicate shares detected; insufficient unique shares"));
+        return Err(anyhow!(
+            "Duplicate shares detected; insufficient unique shares"
+        ));
     }
 
     let mut secret_bytes = Vec::with_capacity(share_len);
@@ -280,7 +284,7 @@ mod tests {
     fn test_share_formatting_roundtrip() -> Result<()> {
         let original_secret = SecretBuffer::from_str("TestPayloadKey123");
         let shares = split_secret(&original_secret, 2, 3)?;
-        
+
         let formatted = shares[0].to_formatted_string();
         let parsed = ShamirShare::from_formatted_string(&formatted)?;
         assert_eq!(shares[0].id, parsed.id);

@@ -54,7 +54,10 @@ mod tests {
         assert_eq!(policy.policy_name, decoded.policy_name);
         assert_eq!(policy.target_path, decoded.target_path);
         assert_eq!(policy.rules.len(), decoded.rules.len());
-        assert_eq!(policy.deny_root_unauthorized, decoded.deny_root_unauthorized);
+        assert_eq!(
+            policy.deny_root_unauthorized,
+            decoded.deny_root_unauthorized
+        );
     }
 
     #[test]

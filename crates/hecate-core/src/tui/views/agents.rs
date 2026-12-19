@@ -1,12 +1,17 @@
 use crate::tui::app::{FocusArea, TuiApp};
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table};
-use ratatui::Frame;
 
-pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_agents(
+    f: &mut Frame,
+    app: &mut TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -44,7 +49,12 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
                 Cell::from(Span::styled(&agent.os_info, Theme::muted())),
                 Cell::from(Span::styled(
                     if agent.last_heartbeat > 0 {
-                        format!("{}s ago", jiff::Timestamp::now().as_second().saturating_sub(agent.last_heartbeat))
+                        format!(
+                            "{}s ago",
+                            jiff::Timestamp::now()
+                                .as_second()
+                                .saturating_sub(agent.last_heartbeat)
+                        )
                     } else {
                         "Never".to_string()
                     },
@@ -57,7 +67,9 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
         .collect();
 
     let border_style = if app.focus == FocusArea::MainContent {
-        Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(Theme::ACCENT)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Theme::BORDER_NORMAL)
     };
@@ -73,15 +85,24 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
         ],
     )
     .header(
-        Row::new(vec!["AGENT ID", "HOSTNAME", "PLATFORM / OS", "HEARTBEAT", "STATUS"])
-            .style(Theme::table_header()),
+        Row::new(vec![
+            "AGENT ID",
+            "HOSTNAME",
+            "PLATFORM / OS",
+            "HEARTBEAT",
+            "STATUS",
+        ])
+        .style(Theme::table_header()),
     )
     .block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(border_style)
-            .title(Span::styled(" 🛡️  Enrolled Endpoint Nodes ([n] New Token | [r] Revoke | [↑/↓] Select) ", Theme::subtitle())),
+            .title(Span::styled(
+                " 🛡️  Enrolled Endpoint Nodes ([n] New Token | [r] Revoke | [↑/↓] Select) ",
+                Theme::subtitle(),
+            )),
     )
     .row_highlight_style(Theme::selected_row());
 
@@ -94,14 +115,19 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
         .split(chunks[1]);
 
     if let Some(agent) = agents.get(selected_idx) {
-        let full_agent = state_guard.agent_registry.get_registered_agent(&agent.agent_id);
+        let full_agent = state_guard
+            .agent_registry
+            .get_registered_agent(&agent.agent_id);
 
         // Left Pane: Node & Cert Telemetry
         let telemetry_block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(format!(" 📋 Node Telemetry: {} ", agent.hostname), Theme::subtitle()));
+            .title(Span::styled(
+                format!(" 📋 Node Telemetry: {} ", agent.hostname),
+                Theme::subtitle(),
+            ));
 
         let cert_info = "Internal PKI Root CA (mTLS Ed25519)";
         let telemetry_lines = vec![
@@ -130,18 +156,44 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
                 },
             ]),
         ];
-        f.render_widget(Paragraph::new(telemetry_lines).block(telemetry_block), detail_chunks[0]);
+        f.render_widget(
+            Paragraph::new(telemetry_lines).block(telemetry_block),
+            detail_chunks[0],
+        );
 
         // Right Pane: Compliance Items Breakdown
         let compliance_block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(" ✅ Compliance Check Items ", Theme::subtitle()));
+            .title(Span::styled(
+                " ✅ Compliance Check Items ",
+                Theme::subtitle(),
+            ));
 
         let mut comp_lines = Vec::new();
         let items = full_agent.map(|a| &a.latest_compliance_items);
-        if items.is_none() || items.unwrap().is_empty() {
+        if let Some(items) = items.filter(|i| !i.is_empty()) {
+            for item in items {
+                let status_span = if item.status == "COMPLIANT" && item.access_violations_count == 0
+                {
+                    Span::styled("PASS ✓", Theme::success())
+                } else {
+                    Span::styled("FAIL ✗", Theme::danger())
+                };
+                comp_lines.push(Line::from(vec![
+                    Span::styled(format!("• {}: ", item.path), Theme::normal()),
+                    status_span,
+                    Span::styled(
+                        format!(
+                            " (Mounted: {}, Violations: {})",
+                            item.is_mounted, item.access_violations_count
+                        ),
+                        Theme::muted(),
+                    ),
+                ]));
+            }
+        } else {
             comp_lines.push(Line::from(vec![
                 Span::styled("• Policy Sync Status: ", Theme::muted()),
                 Span::styled("COMPLIANT ✓", Theme::success()),
@@ -154,26 +206,21 @@ pub fn render_agents(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &
                 Span::styled("• Unauthorized Root Containment: ", Theme::muted()),
                 Span::styled("ACTIVE (No Violations)", Theme::success()),
             ]));
-        } else {
-            for item in items.unwrap() {
-                let status_span = if item.status == "COMPLIANT" && item.access_violations_count == 0 {
-                    Span::styled("PASS ✓", Theme::success())
-                } else {
-                    Span::styled("FAIL ✗", Theme::danger())
-                };
-                comp_lines.push(Line::from(vec![
-                    Span::styled(format!("• {}: ", item.path), Theme::normal()),
-                    status_span,
-                    Span::styled(format!(" (Mounted: {}, Violations: {})", item.is_mounted, item.access_violations_count), Theme::muted()),
-                ]));
-            }
         }
 
-        f.render_widget(Paragraph::new(comp_lines).block(compliance_block), detail_chunks[1]);
+        f.render_widget(
+            Paragraph::new(comp_lines).block(compliance_block),
+            detail_chunks[1],
+        );
     } else {
-        let empty_p = Paragraph::new("No agents enrolled yet. Press [n] to generate an enrollment token.")
-            .block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded))
-            .style(Theme::muted());
+        let empty_p =
+            Paragraph::new("No agents enrolled yet. Press [n] to generate an enrollment token.")
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_type(BorderType::Rounded),
+                )
+                .style(Theme::muted());
         f.render_widget(empty_p, chunks[1]);
     }
 }

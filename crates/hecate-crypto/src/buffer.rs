@@ -3,9 +3,15 @@ use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// A memory-locked, zeroizing buffer for sensitive secret bytes (keys, passphrases, ciphertexts).
-#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+#[derive(PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct SecretBuffer {
     data: Vec<u8>,
+}
+
+impl Clone for SecretBuffer {
+    fn clone(&self) -> Self {
+        Self::new(self.data.clone())
+    }
 }
 
 impl SecretBuffer {
@@ -26,6 +32,7 @@ impl SecretBuffer {
         Self::new(slice.to_vec())
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         Self::new(s.as_bytes().to_vec())
     }

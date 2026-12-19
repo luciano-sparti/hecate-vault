@@ -1,12 +1,17 @@
 use crate::tui::app::TuiApp;
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Row, Table};
-use ratatui::Frame;
 
-pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_dashboard(
+    f: &mut Frame,
+    _app: &TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -74,7 +79,10 @@ pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &
 
     // Card 3: Agent Nodes
     let agents = state_guard.agent_registry.list_agents();
-    let compliant_count = agents.iter().filter(|a| a.compliance_status == "COMPLIANT" && !a.is_revoked).count();
+    let compliant_count = agents
+        .iter()
+        .filter(|a| a.compliance_status == "COMPLIANT" && !a.is_revoked)
+        .count();
     let card3_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -155,8 +163,15 @@ pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &
         ],
     )
     .header(
-        Row::new(vec!["ID", "POLICY NAME", "MOUNT TARGET", "BOUND KEK", "ROOT BLOCK", "VER"])
-            .style(Theme::table_header()),
+        Row::new(vec![
+            "ID",
+            "POLICY NAME",
+            "MOUNT TARGET",
+            "BOUND KEK",
+            "ROOT BLOCK",
+            "VER",
+        ])
+        .style(Theme::table_header()),
     )
     .block(
         Block::default()
@@ -175,7 +190,9 @@ pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &
         .take(6)
         .map(|e| {
             let action_style = match e.action.as_str() {
-                a if a.contains("ROTATE") || a.contains("CREATE") || a.contains("GEN") => Theme::warning(),
+                a if a.contains("ROTATE") || a.contains("CREATE") || a.contains("GEN") => {
+                    Theme::warning()
+                }
                 a if a.contains("ENROLL") || a.contains("INIT") => Theme::success(),
                 a if a.contains("DESTROY") || a.contains("REVOKE") => Theme::danger(),
                 _ => Theme::normal(),
@@ -188,7 +205,11 @@ pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &
                 Span::styled(&e.action, action_style),
                 Span::styled(&e.details, Theme::normal()),
                 Span::styled(
-                    if e.entry_hash.len() >= 12 { &e.entry_hash[..12] } else { &e.entry_hash },
+                    if e.entry_hash.len() >= 12 {
+                        &e.entry_hash[..12]
+                    } else {
+                        &e.entry_hash
+                    },
                     Theme::subtitle(),
                 ),
             ])
@@ -215,7 +236,10 @@ pub fn render_dashboard(f: &mut Frame, _app: &TuiApp, area: Rect, state_guard: &
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(" 📜 Recent Security Events ", Theme::subtitle())),
+            .title(Span::styled(
+                " 📜 Recent Security Events ",
+                Theme::subtitle(),
+            )),
     );
     f.render_widget(audit_table, chunks[2]);
 }

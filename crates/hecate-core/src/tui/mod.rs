@@ -8,12 +8,13 @@ use app::{ActiveTab, ModalState, TuiApp};
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyModifiers},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
-use hecate_crypto::SecretBuffer;
-use hecate_protocol::policy::{GuardPointPolicy, PermissionAction, PolicyRule, PolicySubject, SubjectType};
-use ratatui::backend::CrosstermBackend;
+use hecate_protocol::policy::{
+    GuardPointPolicy, PermissionAction, PolicyRule, PolicySubject, SubjectType,
+};
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -74,195 +75,205 @@ where
         }
 
         // Poll for events
-        if event::poll(tick_rate)? {
-            if let Event::Key(key) = event::read()? {
-                // If modal is active, pass input to modal handler
-                if handle_modal_input(app, key.code, key.modifiers).await? {
-                    continue;
+        if event::poll(tick_rate)?
+            && let Event::Key(key) = event::read()?
+        {
+            // If modal is active, pass input to modal handler
+            if handle_modal_input(app, key.code, key.modifiers).await? {
+                continue;
+            }
+
+            // Global Navigation and Shortcuts
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Char('Q') => {
+                    app.should_quit = true;
+                }
+                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    app.should_quit = true;
+                }
+                KeyCode::Char('?') => {
+                    app.modal = ModalState::Help;
+                }
+                KeyCode::Tab => {
+                    app.toggle_focus();
+                }
+                KeyCode::Char('1') => app.switch_tab(ActiveTab::Overview),
+                KeyCode::Char('2') => app.switch_tab(ActiveTab::Agents),
+                KeyCode::Char('3') => app.switch_tab(ActiveTab::Keys),
+                KeyCode::Char('4') => app.switch_tab(ActiveTab::GuardPoints),
+                KeyCode::Char('5') => app.switch_tab(ActiveTab::Audit),
+                KeyCode::Char('6') => app.switch_tab(ActiveTab::Recovery),
+
+                // Navigation
+                KeyCode::Down | KeyCode::Char('j') => {
+                    let count = {
+                        let state = app.core_state.read().await;
+                        match app.active_tab {
+                            ActiveTab::Overview => 0,
+                            ActiveTab::Agents => state.agent_registry.list_agents().len(),
+                            ActiveTab::Keys => state.hsm.list_keys().len(),
+                            ActiveTab::GuardPoints => state.policy_store.list_policies().len(),
+                            ActiveTab::Audit => state.audit_ledger.entries().len(),
+                            ActiveTab::Recovery => 0,
+                        }
+                    };
+                    app.next_item(count);
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    let count = {
+                        let state = app.core_state.read().await;
+                        match app.active_tab {
+                            ActiveTab::Overview => 0,
+                            ActiveTab::Agents => state.agent_registry.list_agents().len(),
+                            ActiveTab::Keys => state.hsm.list_keys().len(),
+                            ActiveTab::GuardPoints => state.policy_store.list_policies().len(),
+                            ActiveTab::Audit => state.audit_ledger.entries().len(),
+                            ActiveTab::Recovery => 0,
+                        }
+                    };
+                    app.prev_item(count);
                 }
 
-                // Global Navigation and Shortcuts
-                match key.code {
-                    KeyCode::Char('q') | KeyCode::Char('Q') => {
-                        app.should_quit = true;
-                    }
-                    KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.should_quit = true;
-                    }
-                    KeyCode::Char('?') => {
-                        app.modal = ModalState::Help;
-                    }
-                    KeyCode::Tab => {
-                        app.toggle_focus();
-                    }
-                    KeyCode::Char('1') => app.switch_tab(ActiveTab::Overview),
-                    KeyCode::Char('2') => app.switch_tab(ActiveTab::Agents),
-                    KeyCode::Char('3') => app.switch_tab(ActiveTab::Keys),
-                    KeyCode::Char('4') => app.switch_tab(ActiveTab::GuardPoints),
-                    KeyCode::Char('5') => app.switch_tab(ActiveTab::Audit),
-                    KeyCode::Char('6') => app.switch_tab(ActiveTab::Recovery),
-
-                    // Navigation
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        let count = {
-                            let state = app.core_state.read().await;
-                            match app.active_tab {
-                                ActiveTab::Overview => 0,
-                                ActiveTab::Agents => state.agent_registry.list_agents().len(),
-                                ActiveTab::Keys => state.hsm.list_keys().len(),
-                                ActiveTab::GuardPoints => state.policy_store.list_policies().len(),
-                                ActiveTab::Audit => state.audit_ledger.entries().len(),
-                                ActiveTab::Recovery => 0,
-                            }
+                // Context-Specific Actions
+                KeyCode::Char('n') => match app.active_tab {
+                    ActiveTab::Agents => {
+                        app.modal = ModalState::GenerateToken {
+                            hostname: "node-prod-01".to_string(),
+                            ttl_secs: "3600".to_string(),
+                            generated_token: None,
+                            focus_idx: 0,
                         };
-                        app.next_item(count);
                     }
-                    KeyCode::Up | KeyCode::Char('k') => {
-                        let count = {
-                            let state = app.core_state.read().await;
-                            match app.active_tab {
-                                ActiveTab::Overview => 0,
-                                ActiveTab::Agents => state.agent_registry.list_agents().len(),
-                                ActiveTab::Keys => state.hsm.list_keys().len(),
-                                ActiveTab::GuardPoints => state.policy_store.list_policies().len(),
-                                ActiveTab::Audit => state.audit_ledger.entries().len(),
-                                ActiveTab::Recovery => 0,
-                            }
+                    ActiveTab::Keys => {
+                        app.modal = ModalState::CreateKey {
+                            alias: "app-db-kek".to_string(),
+                            key_type_idx: 0,
                         };
-                        app.prev_item(count);
                     }
+                    ActiveTab::GuardPoints => {
+                        let first_key = {
+                            let state = app.core_state.read().await;
+                            state
+                                .hsm
+                                .list_keys()
+                                .first()
+                                .map(|k| k.key_id.clone())
+                                .unwrap_or_else(|| "key-default".to_string())
+                        };
 
-                    // Context-Specific Actions
-                    KeyCode::Char('n') => match app.active_tab {
-                        ActiveTab::Agents => {
-                            app.modal = ModalState::GenerateToken {
-                                hostname: "node-prod-01".to_string(),
-                                ttl_secs: "3600".to_string(),
-                                generated_token: None,
-                                focus_idx: 0,
-                            };
-                        }
-                        ActiveTab::Keys => {
-                            app.modal = ModalState::CreateKey {
-                                alias: "app-db-kek".to_string(),
-                                key_type_idx: 0,
-                            };
-                        }
-                        ActiveTab::GuardPoints => {
-                            let first_key = {
-                                let state = app.core_state.read().await;
-                                state
-                                    .hsm
-                                    .list_keys()
-                                    .first()
-                                    .map(|k| k.key_id.clone())
-                                    .unwrap_or_else(|| "key-default".to_string())
-                            };
-
-                            app.modal = ModalState::CreatePolicy {
-                                id: format!("gp-{}", jiff::Timestamp::now().subsec_millisecond()),
-                                name: "Production DB Mount".to_string(),
-                                target_path: "/data/secure_mount".to_string(),
-                                backing_path: "/data/backing_store".to_string(),
-                                key_id: first_key,
-                                deny_root: true,
-                                uid: "1000".to_string(),
-                                focus_idx: 0,
-                            };
-                        }
-                        _ => {}
-                    },
-
-                    KeyCode::Char('r') => match app.active_tab {
-                        ActiveTab::Keys => {
-                            let key_info = {
-                                let state = app.core_state.read().await;
-                                let keys = state.hsm.list_keys();
-                                app.keys_table_state.selected().and_then(|idx| keys.get(idx).cloned())
-                            };
-                            if let Some(k) = key_info {
-                                app.modal = ModalState::RotateKeyConfirm {
-                                    key_id: k.key_id,
-                                    alias: k.key_alias,
-                                };
-                            }
-                        }
-                        ActiveTab::Agents => {
-                            let agent_info = {
-                                let state = app.core_state.read().await;
-                                let agents = state.agent_registry.list_agents();
-                                app.agents_table_state.selected().and_then(|idx| agents.get(idx).cloned())
-                            };
-                            if let Some(a) = agent_info {
-                                app.modal = ModalState::RevokeAgentConfirm {
-                                    agent_id: a.agent_id,
-                                    hostname: a.hostname,
-                                };
-                            }
-                        }
-                        _ => {}
-                    },
-
-                    KeyCode::Char('a') => {
-                        if app.active_tab == ActiveTab::GuardPoints {
-                            let policy_info = {
-                                let state = app.core_state.read().await;
-                                let policies = state.policy_store.list_policies();
-                                app.policies_table_state.selected().and_then(|idx| policies.get(idx).cloned())
-                            };
-                            if let Some(p) = policy_info {
-                                app.modal = ModalState::AddRule {
-                                    policy_id: p.policy_id,
-                                    rule_id: format!("rule-{}", p.rules.len() + 1),
-                                    subject_type_idx: 0,
-                                    identifier: "1000".to_string(),
-                                    action_idx: 0,
-                                    allow: true,
-                                    focus_idx: 0,
-                                };
-                            }
-                        }
+                        app.modal = ModalState::CreatePolicy {
+                            id: format!("gp-{}", jiff::Timestamp::now().subsec_millisecond()),
+                            name: "Production DB Mount".to_string(),
+                            target_path: "/data/secure_mount".to_string(),
+                            backing_path: "/data/backing_store".to_string(),
+                            key_id: first_key,
+                            deny_root: true,
+                            uid: "1000".to_string(),
+                            focus_idx: 0,
+                        };
                     }
-
-                    KeyCode::Char('v') => {
-                        if app.active_tab == ActiveTab::Audit || app.active_tab == ActiveTab::Overview {
-                            let (is_valid, msg) = {
-                                let state = app.core_state.read().await;
-                                match state.audit_ledger.verify_chain() {
-                                    Ok(_) => (true, "Cryptographic Audit Hash Chain Verified: 100% Intact ✓".to_string()),
-                                    Err(e) => (false, format!("Audit Chain Broken: {}", e)),
-                                }
-                            };
-                            app.audit_verified = is_valid;
-                            app.set_notification(msg, !is_valid);
-                        }
-                    }
-
-                    KeyCode::Char('b') => {
-                        if app.active_tab == ActiveTab::Recovery {
-                            app.modal = ModalState::CreateBackupConfirm;
-                        }
-                    }
-
-                    KeyCode::Enter => {
-                        if app.active_tab == ActiveTab::Audit {
-                            let entry_info = {
-                                let state = app.core_state.read().await;
-                                let entries = state.audit_ledger.entries();
-                                app.audit_table_state.selected().and_then(|idx| entries.get(idx).cloned())
-                            };
-                            if let Some(e) = entry_info {
-                                let json_str = serde_json::to_string_pretty(&e).unwrap_or_default();
-                                app.modal = ModalState::EntryDetails {
-                                    title: format!("Audit Event #{} ({})", e.index, e.action),
-                                    json_content: json_str,
-                                };
-                            }
-                        }
-                    }
-
                     _ => {}
+                },
+
+                KeyCode::Char('r') => match app.active_tab {
+                    ActiveTab::Keys => {
+                        let key_info = {
+                            let state = app.core_state.read().await;
+                            let keys = state.hsm.list_keys();
+                            app.keys_table_state
+                                .selected()
+                                .and_then(|idx| keys.get(idx).cloned())
+                        };
+                        if let Some(k) = key_info {
+                            app.modal = ModalState::RotateKeyConfirm {
+                                key_id: k.key_id,
+                                alias: k.key_alias,
+                            };
+                        }
+                    }
+                    ActiveTab::Agents => {
+                        let agent_info = {
+                            let state = app.core_state.read().await;
+                            let agents = state.agent_registry.list_agents();
+                            app.agents_table_state
+                                .selected()
+                                .and_then(|idx| agents.get(idx).cloned())
+                        };
+                        if let Some(a) = agent_info {
+                            app.modal = ModalState::RevokeAgentConfirm {
+                                agent_id: a.agent_id,
+                                hostname: a.hostname,
+                            };
+                        }
+                    }
+                    _ => {}
+                },
+
+                KeyCode::Char('a') => {
+                    if app.active_tab == ActiveTab::GuardPoints {
+                        let policy_info = {
+                            let state = app.core_state.read().await;
+                            let policies = state.policy_store.list_policies();
+                            app.policies_table_state
+                                .selected()
+                                .and_then(|idx| policies.get(idx).cloned())
+                        };
+                        if let Some(p) = policy_info {
+                            app.modal = ModalState::AddRule {
+                                policy_id: p.policy_id,
+                                rule_id: format!("rule-{}", p.rules.len() + 1),
+                                subject_type_idx: 0,
+                                identifier: "1000".to_string(),
+                                action_idx: 0,
+                                allow: true,
+                                focus_idx: 0,
+                            };
+                        }
+                    }
                 }
+
+                KeyCode::Char('v') => {
+                    if app.active_tab == ActiveTab::Audit || app.active_tab == ActiveTab::Overview {
+                        let (is_valid, msg) = {
+                            let state = app.core_state.read().await;
+                            match state.audit_ledger.verify_chain() {
+                                Ok(_) => (
+                                    true,
+                                    "Cryptographic Audit Hash Chain Verified: 100% Intact ✓"
+                                        .to_string(),
+                                ),
+                                Err(e) => (false, format!("Audit Chain Broken: {}", e)),
+                            }
+                        };
+                        app.audit_verified = is_valid;
+                        app.set_notification(msg, !is_valid);
+                    }
+                }
+
+                KeyCode::Char('b') => {
+                    if app.active_tab == ActiveTab::Recovery {
+                        app.modal = ModalState::CreateBackupConfirm;
+                    }
+                }
+
+                KeyCode::Enter if app.active_tab == ActiveTab::Audit => {
+                    let entry_info = {
+                        let state = app.core_state.read().await;
+                        let entries = state.audit_ledger.entries();
+                        app.audit_table_state
+                            .selected()
+                            .and_then(|idx| entries.get(idx).cloned())
+                    };
+                    if let Some(e) = entry_info {
+                        let json_str = serde_json::to_string_pretty(&e).unwrap_or_default();
+                        app.modal = ModalState::EntryDetails {
+                            title: format!("Audit Event #{} ({})", e.index, e.action),
+                            json_content: json_str,
+                        };
+                    }
+                }
+
+                _ => {}
             }
         }
 
@@ -274,7 +285,11 @@ where
     Ok(())
 }
 
-async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModifiers) -> Result<bool> {
+async fn handle_modal_input(
+    app: &mut TuiApp,
+    key: KeyCode,
+    _modifiers: KeyModifiers,
+) -> Result<bool> {
     if matches!(app.modal, ModalState::None) {
         return Ok(false);
     }
@@ -298,7 +313,10 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             }
         }
 
-        ModalState::CreateKey { alias, key_type_idx } => match key {
+        ModalState::CreateKey {
+            alias,
+            key_type_idx,
+        } => match key {
             KeyCode::Char(' ') | KeyCode::Tab => {
                 *key_type_idx = (*key_type_idx + 1) % 3;
                 app.modal = current_modal;
@@ -328,7 +346,10 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                             &format!("Key ID: {}, Alias: {}", meta.key_id, meta.key_alias),
                         );
                         let _ = state.persist();
-                        app.set_notification(format!("Created Key '{}' ({})", meta.key_alias, meta.key_id), false);
+                        app.set_notification(
+                            format!("Created Key '{}' ({})", meta.key_alias, meta.key_id),
+                            false,
+                        );
                     }
                     Err(e) => {
                         app.set_notification(format!("Error creating key: {}", e), true);
@@ -354,7 +375,10 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                             &format!("Rotated Key: {}, New Version: {}", kid, new_ver),
                         );
                         let _ = state.persist();
-                        app.set_notification(format!("Key '{}' rotated to version {}", alias_copy, new_ver), false);
+                        app.set_notification(
+                            format!("Key '{}' rotated to version {}", alias_copy, new_ver),
+                            false,
+                        );
                     }
                     Err(e) => {
                         app.set_notification(format!("Rotation failed: {}", e), true);
@@ -366,7 +390,12 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             }
         }
 
-        ModalState::GenerateToken { hostname, ttl_secs, generated_token, focus_idx } => match key {
+        ModalState::GenerateToken {
+            hostname,
+            ttl_secs,
+            generated_token,
+            focus_idx,
+        } => match key {
             KeyCode::Tab => {
                 *focus_idx = (*focus_idx + 1) % 2;
                 app.modal = current_modal;
@@ -423,7 +452,10 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                             &format!("Revoked Agent: {} ({})", hname, aid),
                         );
                         let _ = state.persist();
-                        app.set_notification(format!("Revoked certificate for agent '{}'", hname), false);
+                        app.set_notification(
+                            format!("Revoked certificate for agent '{}'", hname),
+                            false,
+                        );
                     }
                     Err(e) => {
                         app.set_notification(format!("Revocation error: {}", e), true);
@@ -435,7 +467,16 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             }
         }
 
-        ModalState::CreatePolicy { id, name, target_path, backing_path, key_id, deny_root, uid, focus_idx } => match key {
+        ModalState::CreatePolicy {
+            id,
+            name,
+            target_path,
+            backing_path,
+            key_id,
+            deny_root,
+            uid,
+            focus_idx,
+        } => match key {
             KeyCode::Tab => {
                 *focus_idx = (*focus_idx + 1) % 7;
                 app.modal = current_modal;
@@ -446,24 +487,48 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             }
             KeyCode::Backspace => {
                 match *focus_idx {
-                    0 => { id.pop(); }
-                    1 => { name.pop(); }
-                    2 => { target_path.pop(); }
-                    3 => { backing_path.pop(); }
-                    4 => { key_id.pop(); }
-                    5 => { uid.pop(); }
+                    0 => {
+                        id.pop();
+                    }
+                    1 => {
+                        name.pop();
+                    }
+                    2 => {
+                        target_path.pop();
+                    }
+                    3 => {
+                        backing_path.pop();
+                    }
+                    4 => {
+                        key_id.pop();
+                    }
+                    5 => {
+                        uid.pop();
+                    }
                     _ => {}
                 }
                 app.modal = current_modal;
             }
             KeyCode::Char(c) => {
                 match *focus_idx {
-                    0 => { id.push(c); }
-                    1 => { name.push(c); }
-                    2 => { target_path.push(c); }
-                    3 => { backing_path.push(c); }
-                    4 => { key_id.push(c); }
-                    5 => { uid.push(c); }
+                    0 => {
+                        id.push(c);
+                    }
+                    1 => {
+                        name.push(c);
+                    }
+                    2 => {
+                        target_path.push(c);
+                    }
+                    3 => {
+                        backing_path.push(c);
+                    }
+                    4 => {
+                        key_id.push(c);
+                    }
+                    5 => {
+                        uid.push(c);
+                    }
                     _ => {}
                 }
                 app.modal = current_modal;
@@ -491,7 +556,11 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
 
                 let mut state = core_state.write().await;
                 state.policy_store.add_or_update_policy(policy);
-                let _ = state.audit_ledger.append("TUI_ADD_POLICY", "admin-tui", &format!("Policy: {}", id));
+                let _ = state.audit_ledger.append(
+                    "TUI_ADD_POLICY",
+                    "admin-tui",
+                    &format!("Policy: {}", id),
+                );
                 let _ = state.persist();
                 app.set_notification(format!("Registered Guard Point Policy '{}'", id), false);
                 app.modal = ModalState::None;
@@ -501,7 +570,15 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             }
         },
 
-        ModalState::AddRule { policy_id, rule_id, subject_type_idx, identifier, action_idx, allow, focus_idx } => match key {
+        ModalState::AddRule {
+            policy_id,
+            rule_id,
+            subject_type_idx,
+            identifier,
+            action_idx,
+            allow,
+            focus_idx,
+        } => match key {
             KeyCode::Tab => {
                 *focus_idx = (*focus_idx + 1) % 5;
                 app.modal = current_modal;
@@ -560,9 +637,16 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
                     p.rules.push(rule);
                     p.policy_version += 1;
                     p.updated_at = jiff::Timestamp::now().as_second();
-                    let _ = state.audit_ledger.append("TUI_ADD_RULE", "admin-tui", &format!("Rule '{}' on policy {}", rule_id, policy_id));
+                    let _ = state.audit_ledger.append(
+                        "TUI_ADD_RULE",
+                        "admin-tui",
+                        &format!("Rule '{}' on policy {}", rule_id, policy_id),
+                    );
                     let _ = state.persist();
-                    app.set_notification(format!("Appended Rule '{}' to policy {}", rule_id, policy_id), false);
+                    app.set_notification(
+                        format!("Appended Rule '{}' to policy {}", rule_id, policy_id),
+                        false,
+                    );
                 }
                 app.modal = ModalState::None;
             }
@@ -575,11 +659,22 @@ async fn handle_modal_input(app: &mut TuiApp, key: KeyCode, _modifiers: KeyModif
             if key == KeyCode::Enter {
                 let state = core_state.read().await;
                 let backup_path = state.base_dir.join("hecate_dr_backup.hct");
-                let payload = serde_json::to_vec(&state.vault_db)?;
-                match crate::ha::backup::create_dr_backup(&payload, &SecretBuffer::from_str("disaster_recovery_master_pass")) {
+                let pass = crate::ha::backup::resolve_backup_passphrase(None);
+                match crate::ha::backup::create_full_dr_backup(
+                    &state.base_dir,
+                    &state.vault_db,
+                    &pass,
+                ) {
                     Ok((archive, sha)) => {
                         fs::write(&backup_path, archive)?;
-                        app.set_notification(format!("DR Backup Saved: {} (SHA: {})", backup_path.display(), &sha[..12]), false);
+                        app.set_notification(
+                            format!(
+                                "Full DR Backup Saved: {} (SHA: {})",
+                                backup_path.display(),
+                                &sha[..12]
+                            ),
+                            false,
+                        );
                     }
                     Err(e) => {
                         app.set_notification(format!("Backup failed: {}", e), true);

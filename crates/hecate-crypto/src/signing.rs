@@ -1,7 +1,7 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use rand::rngs::OsRng;
 use rand::RngCore;
+use rand::rngs::OsRng;
 use zeroize::Zeroize;
 
 /// An Ed25519 keypair for signing Core policy envelopes and attestation tokens.
@@ -23,7 +23,9 @@ impl PolicySigner {
     /// Load from 32-byte secret key slice.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() != 32 {
-            return Err(anyhow!("Invalid Ed25519 signing key length: expected 32 bytes"));
+            return Err(anyhow!(
+                "Invalid Ed25519 signing key length: expected 32 bytes"
+            ));
         }
         let array: [u8; 32] = bytes.try_into()?;
         let signing_key = SigningKey::from_bytes(&array);
@@ -53,12 +55,20 @@ impl PolicySigner {
 }
 
 /// Verify an Ed25519 signature against a public key and message.
-pub fn verify_signature(public_key_bytes: &[u8], message: &[u8], signature_bytes: &[u8]) -> Result<bool> {
+pub fn verify_signature(
+    public_key_bytes: &[u8],
+    message: &[u8],
+    signature_bytes: &[u8],
+) -> Result<bool> {
     if public_key_bytes.len() != 32 {
-        return Err(anyhow!("Invalid Ed25519 public key length: expected 32 bytes"));
+        return Err(anyhow!(
+            "Invalid Ed25519 public key length: expected 32 bytes"
+        ));
     }
     if signature_bytes.len() != 64 {
-        return Err(anyhow!("Invalid Ed25519 signature length: expected 64 bytes"));
+        return Err(anyhow!(
+            "Invalid Ed25519 signature length: expected 64 bytes"
+        ));
     }
 
     let pub_array: [u8; 32] = public_key_bytes.try_into()?;
@@ -75,8 +85,13 @@ pub fn verify_signature(public_key_bytes: &[u8], message: &[u8], signature_bytes
 }
 
 /// Verify an Ed25519 signature using a hex-encoded public key.
-pub fn verify_signature_hex(public_key_hex: &str, message: &[u8], signature_bytes: &[u8]) -> Result<bool> {
-    let pub_bytes = hex::decode(public_key_hex).map_err(|e| anyhow!("Invalid hex public key: {}", e))?;
+pub fn verify_signature_hex(
+    public_key_hex: &str,
+    message: &[u8],
+    signature_bytes: &[u8],
+) -> Result<bool> {
+    let pub_bytes =
+        hex::decode(public_key_hex).map_err(|e| anyhow!("Invalid hex public key: {}", e))?;
     verify_signature(&pub_bytes, message, signature_bytes)
 }
 
@@ -114,12 +129,18 @@ mod tests {
 
         let message = b"PolicyDataPayload-001";
         let sig = restored.sign(message);
-        assert!(verify_signature(&original.verifying_key().to_bytes(), message, &sig)?);
+        assert!(verify_signature(
+            &original.verifying_key().to_bytes(),
+            message,
+            &sig
+        )?);
         Ok(())
     }
 
     #[test]
     fn test_invalid_hex_public_key() {
-        assert!(verify_signature_hex("invalid-hex-non-hex-characters", b"msg", &[0u8; 64]).is_err());
+        assert!(
+            verify_signature_hex("invalid-hex-non-hex-characters", b"msg", &[0u8; 64]).is_err()
+        );
     }
 }

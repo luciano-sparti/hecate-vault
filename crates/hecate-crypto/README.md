@@ -6,15 +6,15 @@
 [![Docs.rs](https://docs.rs/hecate-crypto/badge.svg)](https://docs.rs/hecate-crypto)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/luciano-sparti/hecate-vault)
 
-`hecate-crypto` is the high-assurance cryptographic foundation powering [Hecate Vault](https://github.com/luciano-sparti/hecate-vault). It provides memory-locked key buffers, Shamir $(k, n)$ secret sharing, multi-version envelope key wrapping, and an isolated Software HSM engine.
+`hecate-crypto` is the high-assurance cryptographic foundation powering [Hecate Vault](https://github.com/luciano-sparti/hecate-vault). It provides memory-locked key buffers, Shamir $(k, n)$ secret sharing, multi-version envelope key wrapping, multi-algorithm AEAD/MAC operations, and an isolated Software HSM engine.
 
 ---
 
 ## ✨ Features
 
-- **3-Tier Envelope Encryption**: Master Key (MK) $\to$ Key Encryption Key (KEK) $\to$ Data Encryption Key (DEK) hierarchy using **AES-256-GCM**.
-- **Software HSM State Machine (`SoftwareHsm`)**: Opaque key handles, non-exportable KEKs, in-memory key wrapping, and version rotation.
-- **$M$-of-$N$ Shamir Multi-Party Custody**: Secret sharing over $GF(2^8)$ with irreducible polynomial $x^8 + x^4 + x^3 + x + 1$ (`0x11D`).
+- **3-Tier Envelope Encryption**: Master Key (MK) $\to$ Key Encryption Key (KEK) $\to$ Data Encryption Key (DEK) hierarchy using **AES-256-GCM**, **ChaCha20-Poly1305**, and **HMAC-SHA256**.
+- **Multi-Version Software HSM (`SoftwareHsm`)**: Opaque key handles, non-exportable KEKs, historical version retention on rotation, in-HSM `rewrap_key` / `reencrypt`, and strict key lifecycle transitions (`Active` $\to$ `Deactivated` $\to$ `Compromised` / `Destroyed`).
+- **$M$-of-$N$ Shamir Multi-Party Custody**: Secret sharing over $GF(2^8)$ with irreducible polynomial $x^8 + x^4 + x^3 + x^2 + 1$ (`0x11D`).
 - **Memory Pinning & Instant Zeroization**: `SecretBuffer` pinned via POSIX `mlock` (preventing paging to swap) with `ZeroizeOnDrop`.
 - **Argon2id Key Derivation**: High-memory and iteration cost parameters for Master Key passphrase hashing.
 - **Asymmetric Governance**: **Ed25519** signature generation and verification for tamper-evident policy envelopes.
@@ -27,7 +27,7 @@ Add `hecate-crypto` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-hecate-crypto = "0.2.1"
+hecate-crypto = "0.4.0"
 ```
 
 ---
@@ -35,26 +35,29 @@ hecate-crypto = "0.2.1"
 ## 🚀 Quick Example
 
 ```rust
-use hecate_crypto::hsm::SoftwareHsm;
-use hecate_crypto::shamir::split_secret;
-use hecate_crypto::buffer::SecretBuffer;
+use hecate_crypto::{KeyType, SecretBuffer, SoftwareHsm, generate_key_256, split_secret};
+use std::collections::HashMap;
 
 fn main() -> anyhow::Result<()> {
-    // 1. Initialize Software HSM with a Master Key
+    // 1. Initialize Software HSM with a 256-bit Master Key
     let mut hsm = SoftwareHsm::new();
-    let master_key = SecretBuffer::from_slice(&[0x42u8; 32]);
-    hsm.initialize_with_master_key(master_key)?;
+    let master_key = generate_key_256();
+    hsm.init(master_key.clone())?;
 
-    // 2. Generate and rotate Key Encryption Keys (KEKs)
-    let key_id = hsm.create_key("database-kek")?;
-    hsm.rotate_key(&key_id)?;
+    // 2. Generate and rotate a Key Encryption Key (retaining v1 for decrypt/unwrap)
+    let kek = hsm.generate_key("database-kek", KeyType::Aes256Gcm, HashMap::new())?;
+    let raw_dek = generate_key_256();
+    let (wrapped_v1, nonce_v1, ver) = hsm.wrap_key(&kek.key_id, &raw_dek)?;
+    assert_eq!(ver, 1);
 
-    // 3. Wrap a Data Encryption Key (DEK) inside the HSM boundary
-    let raw_dek = vec![0x11u8; 32];
-    let wrapped_envelope = hsm.wrap_key(&key_id, &raw_dek)?;
+    hsm.rotate_key(&kek.key_id)?;
+    // Re-wrap v1 DEK under v2 without exposing plaintext outside the HSM
+    let (_wrapped_v2, _nonce_v2, new_ver) =
+        hsm.rewrap_key(&kek.key_id, &wrapped_v1, &nonce_v1, Some(1))?;
+    assert_eq!(new_ver, 2);
 
-    // 4. Split Master Key into 3-of-5 Shamir recovery shares
-    let shares = split_secret(&[0x42u8; 32], 5, 3)?;
+    // 3. Split Master Key into 3-of-5 Shamir recovery shares
+    let shares = split_secret(&master_key, 3, 5)?;
     assert_eq!(shares.len(), 5);
 
     Ok(())

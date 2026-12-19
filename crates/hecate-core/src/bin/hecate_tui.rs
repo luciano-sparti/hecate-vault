@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[command(
     name = "hecate-tui",
     author = "Luciano",
-    version = "0.2.0",
+    version,
     about = "Interactive Terminal User Interface for Hecate Vault & Software HSM"
 )]
 struct Args {

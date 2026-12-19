@@ -1,12 +1,17 @@
 use crate::tui::app::{FocusArea, TuiApp};
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Table};
-use ratatui::Frame;
 
-pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_audit(
+    f: &mut Frame,
+    app: &mut TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -25,14 +30,23 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
         } else {
             Style::default().fg(Theme::DANGER)
         })
-        .title(Span::styled(" 🔒 Cryptographic Hash Chain Verification ", Theme::subtitle()));
+        .title(Span::styled(
+            " 🔒 Cryptographic Hash Chain Verification ",
+            Theme::subtitle(),
+        ));
 
     let total_entries = state_guard.audit_ledger.entries().len();
     let banner_text = if app.audit_verified {
         vec![Line::from(vec![
             Span::styled("CHAIN STATUS: ", Theme::muted()),
             Span::styled("VALID & UNBROKEN ✓", Theme::success()),
-            Span::styled(format!(" ({} Tamper-Evident SHA-256 Ledger Entries) ", total_entries), Theme::normal()),
+            Span::styled(
+                format!(
+                    " ({} Tamper-Evident SHA-256 Ledger Entries) ",
+                    total_entries
+                ),
+                Theme::normal(),
+            ),
             Span::styled(" [Press 'v' to Re-Verify Chain]", Theme::shortcut_key()),
         ])]
     } else {
@@ -54,7 +68,9 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
         .map(|(idx, entry)| {
             let is_selected = idx == selected_idx;
             let action_style = match entry.action.as_str() {
-                a if a.contains("ROTATE") || a.contains("CREATE") || a.contains("GEN") => Theme::warning(),
+                a if a.contains("ROTATE") || a.contains("CREATE") || a.contains("GEN") => {
+                    Theme::warning()
+                }
                 a if a.contains("ENROLL") || a.contains("INIT") => Theme::success(),
                 a if a.contains("DESTROY") || a.contains("REVOKE") => Theme::danger(),
                 _ => Theme::normal(),
@@ -73,7 +89,11 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
                 Cell::from(Span::styled(&entry.action, action_style)),
                 Cell::from(Span::styled(&entry.details, Theme::normal())),
                 Cell::from(Span::styled(
-                    if entry.entry_hash.len() >= 16 { &entry.entry_hash[..16] } else { &entry.entry_hash },
+                    if entry.entry_hash.len() >= 16 {
+                        &entry.entry_hash[..16]
+                    } else {
+                        &entry.entry_hash
+                    },
                     Theme::subtitle(),
                 )),
             ])
@@ -82,7 +102,9 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
         .collect();
 
     let border_style = if app.focus == FocusArea::MainContent {
-        Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(Theme::ACCENT)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Theme::BORDER_NORMAL)
     };
@@ -99,15 +121,25 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
         ],
     )
     .header(
-        Row::new(vec!["#", "TIMESTAMP (UTC)", "ACTOR", "ACTION", "DETAILS", "SHA-256 HASH"])
-            .style(Theme::table_header()),
+        Row::new(vec![
+            "#",
+            "TIMESTAMP (UTC)",
+            "ACTOR",
+            "ACTION",
+            "DETAILS",
+            "SHA-256 HASH",
+        ])
+        .style(Theme::table_header()),
     )
     .block(
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(border_style)
-            .title(Span::styled(" 📜 Audit Ledger Events ([↑/↓] Select | [Enter] Inspect JSON) ", Theme::subtitle())),
+            .title(Span::styled(
+                " 📜 Audit Ledger Events ([↑/↓] Select | [Enter] Inspect JSON) ",
+                Theme::subtitle(),
+            )),
     )
     .row_highlight_style(Theme::selected_row());
 
@@ -119,7 +151,10 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Theme::BORDER_NORMAL))
-            .title(Span::styled(format!(" 🔍 Entry Inspector: Event #{} ", entry.index), Theme::subtitle()));
+            .title(Span::styled(
+                format!(" 🔍 Entry Inspector: Event #{} ", entry.index),
+                Theme::subtitle(),
+            ));
 
         let inspect_lines = vec![
             Line::from(vec![
@@ -142,11 +177,15 @@ pub fn render_audit(f: &mut Frame, app: &mut TuiApp, area: Rect, state_guard: &c
                 Span::styled("Details:    ", Theme::muted()),
                 Span::styled(&entry.details, Theme::normal()),
             ]),
-            Line::from(vec![
-                Span::styled("Chain Proof: SHA-256(index || time || action || actor || details || prev_hash) = MATCH ✓", Theme::success()),
-            ]),
+            Line::from(vec![Span::styled(
+                "Chain Proof: SHA-256(index || time || action || actor || details || prev_hash) = MATCH ✓",
+                Theme::success(),
+            )]),
         ];
 
-        f.render_widget(Paragraph::new(inspect_lines).block(inspect_block), chunks[2]);
+        f.render_widget(
+            Paragraph::new(inspect_lines).block(inspect_block),
+            chunks[2],
+        );
     }
 }

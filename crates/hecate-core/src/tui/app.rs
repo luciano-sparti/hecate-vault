@@ -79,7 +79,7 @@ pub enum ModalState {
         rule_id: String,
         subject_type_idx: usize, // 0: UID, 1: GID, 2: Binary Digest, 3: Process Path
         identifier: String,
-        action_idx: usize,       // 0: ReadWrite, 1: ReadOnly, 2: Exec
+        action_idx: usize, // 0: ReadWrite, 1: ReadOnly, 2: Exec
         allow: bool,
         focus_idx: usize,
     },
@@ -152,10 +152,10 @@ impl TuiApp {
     }
 
     pub fn check_notification_expiry(&mut self) {
-        if let Some(notif) = &self.notification {
-            if notif.created_at.elapsed().as_secs() > 4 {
-                self.notification = None;
-            }
+        if let Some(notif) = &self.notification
+            && notif.created_at.elapsed().as_secs() > 4
+        {
+            self.notification = None;
         }
     }
 
@@ -216,19 +216,23 @@ impl TuiApp {
             ActiveTab::Overview => {}
             ActiveTab::Agents => {
                 let curr = self.agents_table_state.selected().unwrap_or(0);
-                self.agents_table_state.select(Some((curr + max_len - 1) % max_len));
+                self.agents_table_state
+                    .select(Some((curr + max_len - 1) % max_len));
             }
             ActiveTab::Keys => {
                 let curr = self.keys_table_state.selected().unwrap_or(0);
-                self.keys_table_state.select(Some((curr + max_len - 1) % max_len));
+                self.keys_table_state
+                    .select(Some((curr + max_len - 1) % max_len));
             }
             ActiveTab::GuardPoints => {
                 let curr = self.policies_table_state.selected().unwrap_or(0);
-                self.policies_table_state.select(Some((curr + max_len - 1) % max_len));
+                self.policies_table_state
+                    .select(Some((curr + max_len - 1) % max_len));
             }
             ActiveTab::Audit => {
                 let curr = self.audit_table_state.selected().unwrap_or(0);
-                self.audit_table_state.select(Some((curr + max_len - 1) % max_len));
+                self.audit_table_state
+                    .select(Some((curr + max_len - 1) % max_len));
             }
             ActiveTab::Recovery => {}
         }

@@ -1,14 +1,21 @@
 use crate::tui::app::{ActiveTab, FocusArea, TuiApp};
 use crate::tui::theme::Theme;
+use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, Paragraph};
-use ratatui::Frame;
 
-pub fn render_sidebar(f: &mut Frame, app: &TuiApp, area: Rect, state_guard: &crate::server::CoreState) {
+pub fn render_sidebar(
+    f: &mut Frame,
+    app: &TuiApp,
+    area: Rect,
+    state_guard: &crate::server::CoreState,
+) {
     let border_style = if app.focus == FocusArea::Sidebar {
-        Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(Theme::ACCENT)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Theme::BORDER_NORMAL)
     };
@@ -16,9 +23,9 @@ pub fn render_sidebar(f: &mut Frame, app: &TuiApp, area: Rect, state_guard: &cra
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(5),  // Brand Header
-            Constraint::Min(10),    // Navigation List
-            Constraint::Length(7),  // System Telemetry Widget
+            Constraint::Length(5), // Brand Header
+            Constraint::Min(10),   // Navigation List
+            Constraint::Length(7), // System Telemetry Widget
         ])
         .split(area);
 
@@ -36,10 +43,15 @@ pub fn render_sidebar(f: &mut Frame, app: &TuiApp, area: Rect, state_guard: &cra
         ]),
         Line::from(vec![
             Span::styled("Version: ", Theme::muted()),
-            Span::styled("v0.2.0 (mTLS)", Theme::subtitle()),
+            Span::styled(
+                concat!("v", env!("CARGO_PKG_VERSION"), " (mTLS)"),
+                Theme::subtitle(),
+            ),
         ]),
     ];
-    let brand_p = Paragraph::new(brand_text).block(brand_block).alignment(Alignment::Center);
+    let brand_p = Paragraph::new(brand_text)
+        .block(brand_block)
+        .alignment(Alignment::Center);
     f.render_widget(brand_p, chunks[0]);
 
     // 2. Navigation Items
@@ -54,8 +66,20 @@ pub fn render_sidebar(f: &mut Frame, app: &TuiApp, area: Rect, state_guard: &cra
             };
 
             let content = Line::from(vec![
-                Span::styled(prefix, Style::default().fg(Theme::ACCENT).add_modifier(Modifier::BOLD)),
-                Span::styled(tab.title(), Style::default().fg(fg).add_modifier(if is_selected { Modifier::BOLD } else { Modifier::empty() })),
+                Span::styled(
+                    prefix,
+                    Style::default()
+                        .fg(Theme::ACCENT)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    tab.title(),
+                    Style::default().fg(fg).add_modifier(if is_selected {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+                ),
             ]);
 
             ListItem::new(content).style(Style::default().bg(bg))

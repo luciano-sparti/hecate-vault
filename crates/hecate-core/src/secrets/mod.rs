@@ -17,6 +17,10 @@ pub struct StoredSecret {
     pub updated_at: String,
 }
 
+fn default_one() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultDatabase {
     pub vault_name: String,
@@ -24,6 +28,10 @@ pub struct VaultDatabase {
     pub created_at: String,
     pub kdf_salt_hex: String,
     pub root_provider: String,
+    #[serde(default = "default_one")]
+    pub shamir_shares: u8,
+    #[serde(default = "default_one")]
+    pub shamir_threshold: u8,
     pub encrypted_hsm_state_hex: Option<String>,
     pub hsm_nonce_hex: Option<String>,
     pub secrets: HashMap<String, StoredSecret>,
@@ -31,12 +39,24 @@ pub struct VaultDatabase {
 
 impl VaultDatabase {
     pub fn new(vault_name: &str, kdf_salt_hex: String, root_provider: String) -> Self {
+        Self::with_quorum(vault_name, kdf_salt_hex, root_provider, 1, 1)
+    }
+
+    pub fn with_quorum(
+        vault_name: &str,
+        kdf_salt_hex: String,
+        root_provider: String,
+        shamir_shares: u8,
+        shamir_threshold: u8,
+    ) -> Self {
         Self {
             vault_name: vault_name.to_string(),
-            version: "2.0.0".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             created_at: jiff::Timestamp::now().to_string(),
             kdf_salt_hex,
             root_provider,
+            shamir_shares,
+            shamir_threshold,
             encrypted_hsm_state_hex: None,
             hsm_nonce_hex: None,
             secrets: HashMap::new(),
@@ -72,7 +92,9 @@ impl VaultStorage {
         let file = File::open(&self.db_path)
             .with_context(|| format!("Failed to open vault database at {:?}", self.db_path))?;
         let lock = RwLock::new(file);
-        let guard = lock.read().context("Failed to acquire read lock on vault database")?;
+        let guard = lock
+            .read()
+            .context("Failed to acquire read lock on vault database")?;
         let mut contents = Vec::new();
         (&*guard).read_to_end(&mut contents)?;
         let db: VaultDatabase = serde_json::from_slice(&contents)?;

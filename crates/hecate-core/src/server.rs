@@ -1,13 +1,11 @@
 use crate::agents::AgentRegistry;
 use crate::audit::AuditLedger;
-use crate::ha::backup::{create_dr_backup, restore_dr_backup};
+use crate::ha::backup::{create_full_dr_backup, restore_full_dr_backup};
 use crate::pki::InternalCertificateAuthority;
 use crate::policy::PolicyStore;
 use crate::secrets::{VaultDatabase, VaultStorage};
 use anyhow::Result;
-use hecate_crypto::{
-    generate_key_256, KeyState, PolicySigner, SecretBuffer, SoftwareHsm,
-};
+use hecate_crypto::{PolicySigner, SecretBuffer, SoftwareHsm, generate_key_256};
 use hecate_protocol::admin::admin_service_server::AdminService;
 use hecate_protocol::admin::*;
 use hecate_protocol::agent::agent_service_server::AgentService;
@@ -16,7 +14,7 @@ use hecate_protocol::hsm::hsm_crypto_service_server::HsmCryptoService;
 use hecate_protocol::hsm::*;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, broadcast};
 use tonic::{Request, Response, Status};
 
 pub struct CoreState {
@@ -38,48 +36,85 @@ impl CoreState {
             self.vault_db.hsm_nonce_hex = Some(nonce_hex);
         }
         self.vault_storage.save(&self.vault_db)?;
-        self.policy_store.save(&self.base_dir.join("policies.json"))?;
-        self.agent_registry.save(&self.base_dir.join("agents.json"))?;
+        self.policy_store
+            .save(&self.base_dir.join("policies.json"))?;
+        self.agent_registry
+            .save(&self.base_dir.join("agents.json"))?;
         Ok(())
     }
 
     pub fn reload_from_disk(&mut self) {
         let agents_path = self.base_dir.join("agents.json");
-        if agents_path.exists() {
-            if let Ok(reg) = AgentRegistry::load_or_create(&agents_path) {
-                self.agent_registry = reg;
-            }
+        if agents_path.exists()
+            && let Ok(reg) = AgentRegistry::load_or_create(&agents_path)
+        {
+            self.agent_registry = reg;
         }
         let policies_path = self.base_dir.join("policies.json");
-        if policies_path.exists() {
-            if let Ok(store) = PolicyStore::load_or_create(&policies_path) {
-                self.policy_store = store;
-            }
+        if policies_path.exists()
+            && let Ok(store) = PolicyStore::load_or_create(&policies_path)
+        {
+            self.policy_store = store;
         }
         let _ = self.audit_ledger.reload();
     }
+}
+
+fn to_proto_key_type(kt: hecate_crypto::KeyType) -> i32 {
+    match kt {
+        hecate_crypto::KeyType::Aes256Gcm => KeyType::Aes256Gcm as i32,
+        hecate_crypto::KeyType::ChaCha20Poly1305 => KeyType::Chacha20Poly1305 as i32,
+        hecate_crypto::KeyType::HmacSha256 => KeyType::HmacSha256 as i32,
+    }
+}
+
+fn to_proto_key_state(ks: hecate_crypto::KeyState) -> i32 {
+    match ks {
+        hecate_crypto::KeyState::PreActive => KeyState::PreActive as i32,
+        hecate_crypto::KeyState::Active => KeyState::Active as i32,
+        hecate_crypto::KeyState::Deactivated => KeyState::Deactivated as i32,
+        hecate_crypto::KeyState::Compromised => KeyState::Compromised as i32,
+        hecate_crypto::KeyState::Destroyed => KeyState::Destroyed as i32,
+    }
+}
+
+fn parse_rfc3339_seconds(ts: &str) -> i64 {
+    ts.parse::<jiff::Timestamp>()
+        .map(|t| t.as_second())
+        .unwrap_or(0)
 }
 
 #[derive(Clone)]
 pub struct HecateCoreServer {
     state: Arc<RwLock<CoreState>>,
     metrics: Arc<crate::metrics::HecateMetrics>,
+    policy_broadcast: broadcast::Sender<u32>,
 }
 
 impl HecateCoreServer {
     pub fn new(state: Arc<RwLock<CoreState>>) -> Self {
-        Self {
-            state,
-            metrics: Arc::new(crate::metrics::HecateMetrics::new()),
-        }
+        Self::with_metrics(state, Arc::new(crate::metrics::HecateMetrics::new()))
     }
 
-    pub fn with_metrics(state: Arc<RwLock<CoreState>>, metrics: Arc<crate::metrics::HecateMetrics>) -> Self {
-        Self { state, metrics }
+    pub fn with_metrics(
+        state: Arc<RwLock<CoreState>>,
+        metrics: Arc<crate::metrics::HecateMetrics>,
+    ) -> Self {
+        let (policy_broadcast, _) = broadcast::channel(64);
+        Self {
+            state,
+            metrics,
+            policy_broadcast,
+        }
     }
 
     pub fn metrics(&self) -> Arc<crate::metrics::HecateMetrics> {
         self.metrics.clone()
+    }
+
+    /// Notify all streaming agents of a policy or revocation state change.
+    pub fn notify_policy_change(&self, version: u32) {
+        let _ = self.policy_broadcast.send(version);
     }
 }
 
@@ -106,17 +141,23 @@ impl HsmCryptoService for HecateCoreServer {
 
         state
             .audit_ledger
-            .append("GENERATE_KEY", "admin", &format!("Key ID: {}, Alias: {}", meta.key_id, meta.key_alias))
+            .append(
+                "GENERATE_KEY",
+                "admin",
+                &format!("Key ID: {}, Alias: {}", meta.key_id, meta.key_alias),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
 
-        self.metrics.record_crypto_op("generate_key", &meta.key_id).await;
+        self.metrics
+            .record_crypto_op("generate_key", &meta.key_id)
+            .await;
 
         Ok(Response::new(GenerateKeyResponse {
             key_id: meta.key_id,
             version: meta.current_version,
-            state: KeyState::Active as i32,
+            state: to_proto_key_state(meta.state),
         }))
     }
 
@@ -149,12 +190,19 @@ impl HsmCryptoService for HecateCoreServer {
         let req = request.into_inner();
         let state = self.state.read().await;
 
+        let version = if req.kek_version == 0 {
+            None
+        } else {
+            Some(req.kek_version)
+        };
         let unwrapped = state
             .hsm
-            .unwrap_key(&req.kek_id, &req.wrapped_dek, &req.nonce)
+            .unwrap_key_version(&req.kek_id, &req.wrapped_dek, &req.nonce, version)
             .map_err(|e| Status::internal(e.to_string()))?;
 
-        self.metrics.record_crypto_op("unwrap_key", &req.kek_id).await;
+        self.metrics
+            .record_crypto_op("unwrap_key", &req.kek_id)
+            .await;
 
         Ok(Response::new(UnwrapKeyResponse {
             unwrapped_dek: unwrapped.as_bytes().to_vec(),
@@ -170,7 +218,11 @@ impl HsmCryptoService for HecateCoreServer {
 
         let (ciphertext, nonce, version) = state
             .hsm
-            .encrypt(&req.key_id, &SecretBuffer::from_slice(&req.plaintext), &req.aad)
+            .encrypt(
+                &req.key_id,
+                &SecretBuffer::from_slice(&req.plaintext),
+                &req.aad,
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         self.metrics.record_crypto_op("encrypt", &req.key_id).await;
@@ -190,9 +242,14 @@ impl HsmCryptoService for HecateCoreServer {
         let req = request.into_inner();
         let state = self.state.read().await;
 
+        let version = if req.key_version == 0 {
+            None
+        } else {
+            Some(req.key_version)
+        };
         let decrypted = state
             .hsm
-            .decrypt(&req.key_id, &req.ciphertext, &req.nonce, &req.aad)
+            .decrypt_version(&req.key_id, &req.ciphertext, &req.nonce, &req.aad, version)
             .map_err(|e| Status::internal(e.to_string()))?;
 
         self.metrics.record_crypto_op("decrypt", &req.key_id).await;
@@ -216,12 +273,18 @@ impl HsmCryptoService for HecateCoreServer {
 
         state
             .audit_ledger
-            .append("ROTATE_KEY", "admin", &format!("Key ID: {}, New Version: {}", req.key_id, new_version))
+            .append(
+                "ROTATE_KEY",
+                "admin",
+                &format!("Key ID: {}, New Version: {}", req.key_id, new_version),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
 
-        self.metrics.record_crypto_op("rotate_key", &req.key_id).await;
+        self.metrics
+            .record_crypto_op("rotate_key", &req.key_id)
+            .await;
 
         Ok(Response::new(RotateKeyResponse {
             key_id: req.key_id,
@@ -244,11 +307,11 @@ impl HsmCryptoService for HecateCoreServer {
         Ok(Response::new(GetKeyInfoResponse {
             key_id: meta.key_id,
             key_alias: meta.key_alias,
-            key_type: meta.key_type as i32,
+            key_type: to_proto_key_type(meta.key_type),
             current_version: meta.current_version,
-            state: meta.state as i32,
-            created_at: 0,
-            updated_at: 0,
+            state: to_proto_key_state(meta.state),
+            created_at: parse_rfc3339_seconds(&meta.created_at),
+            updated_at: parse_rfc3339_seconds(&meta.updated_at),
         }))
     }
 
@@ -293,10 +356,18 @@ impl AgentService for HecateCoreServer {
             .validate_and_consume_token(&req.one_time_token)
             .map_err(|e| Status::unauthenticated(e.to_string()))?;
 
-        let (client_cert_pem, _, cert_expires_at) = state
-            .pki
-            .issue_client_certificate(&req.hostname, &agent_id)
-            .map_err(|e| Status::internal(e.to_string()))?;
+        let (client_cert_pem, cert_expires_at) = if !req.client_csr.trim().is_empty() {
+            state
+                .pki
+                .sign_client_csr(&req.client_csr)
+                .map_err(|e| Status::invalid_argument(e.to_string()))?
+        } else {
+            let (cert_pem, _, expires) = state
+                .pki
+                .issue_client_certificate(&req.hostname, &agent_id)
+                .map_err(|e| Status::internal(e.to_string()))?;
+            (cert_pem, expires)
+        };
 
         state.agent_registry.register_agent(
             agent_id.clone(),
@@ -306,7 +377,11 @@ impl AgentService for HecateCoreServer {
 
         state
             .audit_ledger
-            .append("ENROLL_AGENT", &agent_id, &format!("Agent enrolled: hostname={}", req.hostname))
+            .append(
+                "ENROLL_AGENT",
+                &agent_id,
+                &format!("Agent enrolled: hostname={}", req.hostname),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
@@ -325,6 +400,7 @@ impl AgentService for HecateCoreServer {
         request: Request<HeartbeatRequest>,
     ) -> Result<Response<HeartbeatResponse>, Status> {
         let req = request.into_inner();
+        self.metrics.record_heartbeat();
         let mut state = self.state.write().await;
         state.reload_from_disk();
 
@@ -333,32 +409,50 @@ impl AgentService for HecateCoreServer {
             .record_heartbeat(&req.agent_id)
             .map_err(|e| Status::unauthenticated(e.to_string()))?;
 
+        let policy_update_available = state.policy_store.sequence_number() > 0;
+
         Ok(Response::new(HeartbeatResponse {
             acknowledge: true,
-            policy_update_available: false,
+            policy_update_available,
         }))
     }
 
     async fn sync_policies(
         &self,
-        _request: Request<SyncPolicyRequest>,
+        request: Request<SyncPolicyRequest>,
     ) -> Result<Response<SyncPolicyResponse>, Status> {
+        let req = request.into_inner();
         let mut state = self.state.write().await;
         state.reload_from_disk();
+
+        if !req.agent_id.is_empty()
+            && let Some(agent) = state.agent_registry.get_registered_agent(&req.agent_id)
+            && agent.is_revoked
+        {
+            return Err(Status::permission_denied(
+                "Agent certificate has been revoked",
+            ));
+        }
+
         let signer = state.policy_signer.clone();
         let envelopes = state
             .policy_store
             .sign_policies(&signer)
             .map_err(|e| Status::internal(e.to_string()))?;
+        let latest_policy_version = state.policy_store.sequence_number();
 
         Ok(Response::new(SyncPolicyResponse {
             signed_policies: envelopes,
-            latest_policy_version: 1,
+            latest_policy_version,
         }))
     }
 
     type StreamPoliciesStream = std::pin::Pin<
-        Box<dyn tonic::codegen::tokio_stream::Stream<Item = Result<SyncPolicyResponse, Status>> + Send + 'static>,
+        Box<
+            dyn tonic::codegen::tokio_stream::Stream<Item = Result<SyncPolicyResponse, Status>>
+                + Send
+                + 'static,
+        >,
     >;
 
     async fn stream_policies(
@@ -366,31 +460,76 @@ impl AgentService for HecateCoreServer {
         request: Request<tonic::Streaming<HeartbeatRequest>>,
     ) -> Result<Response<Self::StreamPoliciesStream>, Status> {
         let mut in_stream = request.into_inner();
-        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        let (tx, rx) = tokio::sync::mpsc::channel(32);
         let state = self.state.clone();
         let metrics = self.metrics.clone();
+        let mut policy_rx = self.policy_broadcast.subscribe();
 
         tokio::spawn(async move {
-            while let Ok(Some(heartbeat)) = in_stream.message().await {
-                metrics.record_heartbeat();
-                let mut st = state.write().await;
-                st.reload_from_disk();
-                let _ = st.agent_registry.record_heartbeat(&heartbeat.agent_id);
-                let signer = st.policy_signer.clone();
-                if let Ok(envelopes) = st.policy_store.sign_policies(&signer) {
-                    let resp = SyncPolicyResponse {
-                        signed_policies: envelopes,
-                        latest_policy_version: 1,
-                    };
-                    if tx.send(Ok(resp)).await.is_err() {
-                        break;
+            let mut connected_agent_id: Option<String> = None;
+
+            loop {
+                tokio::select! {
+                    msg = in_stream.message() => {
+                        match msg {
+                            Ok(Some(heartbeat)) => {
+                                metrics.record_heartbeat();
+                                connected_agent_id = Some(heartbeat.agent_id.clone());
+                                let mut st = state.write().await;
+                                st.reload_from_disk();
+                                if let Err(e) = st.agent_registry.record_heartbeat(&heartbeat.agent_id) {
+                                    let _ = tx.send(Err(Status::permission_denied(e.to_string()))).await;
+                                    break;
+                                }
+                                let signer = st.policy_signer.clone();
+                                if let Ok(envelopes) = st.policy_store.sign_policies(&signer) {
+                                    let latest_policy_version = st.policy_store.sequence_number();
+                                    let resp = SyncPolicyResponse {
+                                        signed_policies: envelopes,
+                                        latest_policy_version,
+                                    };
+                                    if tx.send(Ok(resp)).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                            Ok(None) | Err(_) => break,
+                        }
+                    }
+                    event = policy_rx.recv() => {
+                        match event {
+                            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                                let mut st = state.write().await;
+                                st.reload_from_disk();
+                                if let Some(ref aid) = connected_agent_id
+                                    && let Some(agent) = st.agent_registry.get_registered_agent(aid)
+                                        && agent.is_revoked {
+                                            let _ = tx.send(Err(Status::permission_denied("Agent certificate has been revoked"))).await;
+                                            break;
+                                        }
+                                let signer = st.policy_signer.clone();
+                                if let Ok(envelopes) = st.policy_store.sign_policies(&signer) {
+                                    let latest_policy_version = st.policy_store.sequence_number();
+                                    let resp = SyncPolicyResponse {
+                                        signed_policies: envelopes,
+                                        latest_policy_version,
+                                    };
+                                    if tx.send(Ok(resp)).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                            Err(broadcast::error::RecvError::Closed) => break,
+                        }
                     }
                 }
             }
         });
 
         let out_stream = tokio_stream::wrappers::ReceiverStream::new(rx);
-        Ok(Response::new(Box::pin(out_stream) as Self::StreamPoliciesStream))
+        Ok(Response::new(
+            Box::pin(out_stream) as Self::StreamPoliciesStream
+        ))
     }
 
     async fn report_compliance(
@@ -400,6 +539,14 @@ impl AgentService for HecateCoreServer {
         let req = request.into_inner();
         let mut state = self.state.write().await;
         state.reload_from_disk();
+
+        if let Some(agent) = state.agent_registry.get_registered_agent(&req.agent_id)
+            && agent.is_revoked
+        {
+            return Err(Status::permission_denied(
+                "Agent certificate has been revoked",
+            ));
+        }
 
         state
             .agent_registry
@@ -417,6 +564,15 @@ impl AgentService for HecateCoreServer {
     ) -> Result<Response<GuardKeyResponse>, Status> {
         let req = request.into_inner();
         let state = self.state.read().await;
+
+        if !req.agent_id.is_empty()
+            && let Some(agent) = state.agent_registry.get_registered_agent(&req.agent_id)
+            && agent.is_revoked
+        {
+            return Err(Status::permission_denied(
+                "Agent certificate has been revoked",
+            ));
+        }
 
         let (wrapped, nonce, version) = state
             .hsm
@@ -447,7 +603,11 @@ impl AdminService for HecateCoreServer {
 
         state
             .audit_ledger
-            .append("GENERATE_TOKEN", "admin", &format!("Token generated for {}", req.agent_hostname))
+            .append(
+                "GENERATE_TOKEN",
+                "admin",
+                &format!("Token generated for {}", req.agent_hostname),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
@@ -483,10 +643,18 @@ impl AdminService for HecateCoreServer {
 
         state
             .audit_ledger
-            .append("REVOKE_AGENT", "admin", &format!("Revoked agent {}: {}", req.agent_id, req.reason))
+            .append(
+                "REVOKE_AGENT",
+                "admin",
+                &format!("Revoked agent {}: {}", req.agent_id, req.reason),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
+        let seq = state.policy_store.sequence_number();
         let _ = state.persist();
+        drop(state);
+
+        self.notify_policy_change(seq);
 
         Ok(Response::new(RevokeAgentResponse { success: true }))
     }
@@ -503,13 +671,21 @@ impl AdminService for HecateCoreServer {
         let mut state = self.state.write().await;
         state.reload_from_disk();
         let id = state.policy_store.add_or_update_policy(policy);
+        let seq = state.policy_store.sequence_number();
 
         state
             .audit_ledger
-            .append("CREATE_POLICY", "admin", &format!("Created policy ID: {}", id))
+            .append(
+                "CREATE_POLICY",
+                "admin",
+                &format!("Created policy ID: {}", id),
+            )
             .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
+        drop(state);
+
+        self.notify_policy_change(seq);
 
         Ok(Response::new(CreatePolicyResponse { policy_id: id }))
     }
@@ -525,13 +701,31 @@ impl AdminService for HecateCoreServer {
 
         let mut state = self.state.write().await;
         state.reload_from_disk();
-        state.policy_store.add_or_update_policy(policy);
+        let id = state.policy_store.add_or_update_policy(policy);
+        let new_version = state
+            .policy_store
+            .get_policy(&id)
+            .map(|p| p.policy_version)
+            .unwrap_or(1);
+        let seq = state.policy_store.sequence_number();
+
+        state
+            .audit_ledger
+            .append(
+                "UPDATE_POLICY",
+                "admin",
+                &format!("Updated policy ID: {} (v{})", id, new_version),
+            )
+            .map_err(|e| Status::internal(e.to_string()))?;
 
         let _ = state.persist();
+        drop(state);
+
+        self.notify_policy_change(seq);
 
         Ok(Response::new(UpdatePolicyResponse {
             success: true,
-            new_version: 2,
+            new_version,
         }))
     }
 
@@ -553,7 +747,10 @@ impl AdminService for HecateCoreServer {
         state.reload_from_disk();
         let agents = state.agent_registry.list_agents();
         let total = agents.len() as u32;
-        let compliant = agents.iter().filter(|a| a.compliance_status == "COMPLIANT").count() as u32;
+        let compliant = agents
+            .iter()
+            .filter(|a| a.compliance_status == "COMPLIANT")
+            .count() as u32;
         let non_compliant = total.saturating_sub(compliant);
 
         Ok(Response::new(ComplianceDashboardResponse {
@@ -566,13 +763,20 @@ impl AdminService for HecateCoreServer {
 
     async fn export_audit_logs(
         &self,
-        _request: Request<AuditExportRequest>,
+        request: Request<AuditExportRequest>,
     ) -> Result<Response<AuditExportResponse>, Status> {
+        let req = request.into_inner();
         let state = self.state.read().await;
         let records = state
             .audit_ledger
             .entries()
             .iter()
+            .filter(|e| {
+                let ts = parse_rfc3339_seconds(&e.timestamp);
+                let after_from = req.from_timestamp <= 0 || ts >= req.from_timestamp;
+                let before_to = req.to_timestamp <= 0 || ts <= req.to_timestamp;
+                after_from && before_to
+            })
             .map(|e| AuditRecord {
                 index: e.index,
                 timestamp: e.timestamp.clone(),
@@ -599,11 +803,12 @@ impl AdminService for HecateCoreServer {
         let req = request.into_inner();
         let state = self.state.read().await;
 
-        let db_bytes = serde_json::to_vec(&state.vault_db)
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        let (archive, sha256) = create_dr_backup(&db_bytes, &SecretBuffer::from_str(&req.backup_passphrase))
-            .map_err(|e| Status::internal(e.to_string()))?;
+        let (archive, sha256) = create_full_dr_backup(
+            &state.base_dir,
+            &state.vault_db,
+            &SecretBuffer::from_str(&req.backup_passphrase),
+        )
+        .map_err(|e| Status::internal(e.to_string()))?;
 
         Ok(Response::new(CreateBackupResponse {
             encrypted_archive: archive,
@@ -618,18 +823,22 @@ impl AdminService for HecateCoreServer {
         let req = request.into_inner();
         let mut state = self.state.write().await;
 
-        let restored_bytes = restore_dr_backup(&req.encrypted_archive, &SecretBuffer::from_str(&req.backup_passphrase))
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        let db: VaultDatabase = serde_json::from_slice(&restored_bytes)
-            .map_err(|e| Status::invalid_argument(format!("Failed to parse restored vault DB: {}", e)))?;
+        let db = restore_full_dr_backup(
+            &req.encrypted_archive,
+            &SecretBuffer::from_str(&req.backup_passphrase),
+            &state.base_dir,
+        )
+        .map_err(|e| Status::internal(e.to_string()))?;
 
         state.vault_db = db;
-        state.persist().map_err(|e| Status::internal(e.to_string()))?;
+        state.reload_from_disk();
+        state
+            .persist()
+            .map_err(|e| Status::internal(e.to_string()))?;
 
         Ok(Response::new(RestoreBackupResponse {
             success: true,
-            message: "Vault database restored successfully".to_string(),
+            message: "Full Core disaster recovery bundle restored successfully".to_string(),
         }))
     }
 }

@@ -18,9 +18,9 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17871/badge)](https://www.bestpractices.dev/projects/17871)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 [![Rust: 2024 Edition](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg?logo=rust)](https://www.rust-lang.org/)
-[![Built with Ratatui](https://img.shields.io/badge/TUI-Ratatui%200.29-green.svg)](https://ratatui.rs)
-[![gRPC: Tonic & Prost](https://img.shields.io/badge/gRPC-Tonic%200.12-purple.svg)](https://github.com/hyperium/tonic)
-[![Crypto: AES--256--GCM](https://img.shields.io/badge/Crypto-AES--256--GCM%20%7C%20Ed25519-red.svg)](crates/hecate-crypto)
+[![Built with Ratatui](https://img.shields.io/badge/TUI-Ratatui%200.30-green.svg)](https://ratatui.rs)
+[![gRPC: Tonic & Prost](https://img.shields.io/badge/gRPC-Tonic%200.14-purple.svg)](https://github.com/hyperium/tonic)
+[![Crypto: AES--256--GCM | ChaCha20 | HMAC](https://img.shields.io/badge/Crypto-AES--256--GCM%20%7C%20ChaCha20%20%7C%20Ed25519-red.svg)](crates/hecate-crypto)
 [![Platform: Linux](https://img.shields.io/badge/Platform-Linux-lightgrey.svg?logo=linux)](https://kernel.org)
 [![Support: Ko-fi](https://img.shields.io/badge/Support-Ko--fi-F16061?logo=ko-fi&logoColor=white)](https://ko-fi.com/lucianosp)
 
@@ -131,8 +131,8 @@ flowchart TD
 
 ### 🔐 Software HSM & 3-Tier Envelope Encryption
 - **Memory-Locked Key Isolation**: Sensitive cryptographic keys are housed in `SecretBuffer` containers backed by POSIX `mlock` to prevent swap dumping and guaranteed memory erasure via `zeroize::ZeroizeOnDrop`.
-- **3-Tier Hierarchy**: Master Key (Tier 1) $\longrightarrow$ Key Encryption Keys / KEKs (Tier 2) $\longrightarrow$ Data Encryption Keys / DEKs (Tier 3).
-- **Atomic Key Versioning**: Keys can be rotated on-the-fly inside the HSM boundary; historical versions are preserved for decrypt-only operations.
+- **3-Tier Hierarchy & Multi-Algorithm Support**: Master Key (Tier 1) $\longrightarrow$ Key Encryption Keys / KEKs (Tier 2) $\longrightarrow$ Data Encryption Keys / DEKs (Tier 3), supporting **AES-256-GCM**, **ChaCha20-Poly1305**, and **HMAC-SHA256** keys.
+- **Multi-Version Key Retention & Lifecycle Governance**: Rotating a key generates a new active version while retaining historical versions (`BTreeMap<u32, SecretBuffer>`) for decrypt/unwrap/verify and in-HSM `rewrap_key` / `reencrypt`. Keys support full lifecycle transitions (`Active` $\to$ `Deactivated` $\to$ `Compromised` / `Destroyed`).
 
 ### 🛡️ Shamir $(k, n)$ Threshold Secret Sharing Custody
 - **Bare-Metal Quorum Reconstruction**: Master Keys can be divided into $n$ custody shares with a configurable threshold $k$ (e.g. 3-of-5 quorum) over $GF(2^8)$ utilizing the primitive polynomial $x^8 + x^4 + x^3 + x^2 + 1$ (`0x11D`).
@@ -145,7 +145,8 @@ flowchart TD
 ### 📁 Transparent Guard Points & Root Containment
 - **Granular Access Control Policies**: Guard points bind target mount points to backing ciphertext stores under fine-grained privilege matrices (`Read`, `Write`, `List`, `KeyRotation`, `Chown`, `AuditOnly`) with strict UID/GID and binary executable SHA-256 validation.
 - **Root Containment Gate (`deny_root_unauthorized`)**: Rejects unauthorized access attempts even from UID 0 (`root`), mitigating rogue superuser compromise on protected nodes.
-- **Bi-directional gRPC Streaming Policy Synchronization**: Agents maintain long-lived HTTP/2 streams (`StreamPolicies`) with Core for real-time push distribution of signed policies and sub-millisecond revocation broadcasts.
+- **Bi-directional gRPC Streaming Policy Synchronization & mTLS**: Core supports TLS (`--tls`) and mutual TLS (`--mtls`) with Internal CA server certificates and agent-generated CSR enrollment (agent private keys never leave the node). Agents subscribe to `StreamPolicies` for real-time push distribution of signed policies and instant revocation broadcasts.
+- **HSM-Backed File Envelopes (`HECATE_GUARD_V3`)**: `hecate-agent protect --use-core` wraps a random per-file DEK with a Core HSM KEK (surviving KEK rotations via pinned `kek_version`), alongside offline passphrase mode (`HECATE_GUARD_V2`).
 - **Asymmetric Signature Verification**: Agent synchronizes policies from Core with asymmetric **Ed25519** signatures and monotonic sequence numbers to thwart policy spoofing and replay attacks.
 
 ### 📊 Observability, Metrics & Telemetry
@@ -153,13 +154,14 @@ flowchart TD
 - **Shell Autocompletions**: Built-in completion script generation for `bash`, `zsh`, `fish`, and `powershell` via `hecate-core completions <shell>`.
 
 ### 🛟 Disaster Recovery & Encrypted Snapshots
-- **Single-File Encrypted Backup Archive (`.hct`)**: Full encrypted bundle containing vault metadata, key rings, policies, PKI credentials, and audit entries sealed with Argon2id KDF and AES-256-GCM.
+- **Complete Encrypted Backup Archive (`.hct`)**: Single-file encrypted bundle containing the full Core state (`vault.json` + encrypted HSM key rings, `policies.json`, `agents.json`, `pki.json`, `signing_key.hex`, and `audit.log`) sealed with Argon2id KDF and AES-256-GCM using operator-provided passphrases (`--passphrase` / `HECATE_BACKUP_PASSPHRASE`).
+- **Shamir Quorum Recovery CLI**: Verify individual recovery shares (`hecate-core recovery verify-share`) and reconstruct or re-key the Master Key from any $k$-of-$n$ shares (`hecate-core recovery reconstruct --shares ... --new-passphrase ...`).
 
 ---
 
 ## 🖥️ Interactive Terminal UI
 
-Hecate Vault includes a modern, high-performance Terminal User Interface built with **Ratatui 0.29** and **Crossterm**:
+Hecate Vault includes a modern, high-performance Terminal User Interface built with **Ratatui 0.30** and **Crossterm**:
 
 ```bash
 # Launch interactive TUI
@@ -291,49 +293,59 @@ Commands:
   init        Initialize the Software HSM Master Key and Vault Storage
   server      Start the Core gRPC + mTLS Management Server
   tui         Launch the Interactive Terminal User Interface (TUI)
-  key         Key management operations (create, rotate, list)
-  policy      Guard point policy operations (add, list)
+  key         Key management operations (create, rotate, info, deactivate, compromise, destroy, list)
+  policy      Guard point policy operations (add, add-rule, remove, list)
   agent       Agent registration and monitoring operations (token, list, revoke)
   compliance  Compliance monitoring dashboard
-  audit       Audit ledger verification and log inspection
+  audit       Audit ledger verification and log inspection (--actor, --action, --json)
   backup      Disaster Recovery Backup and Restoration (create, restore)
-  metrics     Export Prometheus metrics on an HTTP endpoint
+  recovery    Shamir secret sharing quorum verification and Master Key reconstruction
+  metrics     Export Prometheus metrics on stdout or an HTTP endpoint
   completions Generate shell auto-completion scripts (bash, zsh, fish, powershell)
   help        Print this message or the help of the given subcommand(s)
 
 Options:
-  -d, --data-dir <DATA_DIR>  Storage directory [default: ~/.hecate]
-  -h, --help                 Print help
-  -V, --version              Print version
+  -d, --data-dir <DATA_DIR>                Storage directory [default: ~/.hecate]
+      --master-passphrase <PASSPHRASE>     Master Key passphrase [env: HECATE_MASTER_PASSPHRASE]
+  -h, --help                               Print help
+  -V, --version                            Print version
 ```
 
 #### Subcommand Details:
 - **`hecate-core init`**:
-  - `-s, --shares <N>`: Total Shamir Master Key shares to create [default: `5`]
-  - `-t, --threshold <K>`: Minimum threshold shares required to unseal [default: `3`]
+  - `-s, --shares <N>`: Total Shamir Master Key shares to create [default: `1`; use e.g. `5` for quorum]
+  - `-t, --threshold <K>`: Minimum threshold shares required to unseal [default: `1`; use e.g. `3` for 3-of-5]
   - `-p, --passphrase <PASS>`: Master Key derivation passphrase
 - **`hecate-core server`**:
   - `-l, --listen <ADDR>`: gRPC bind host and port [default: `127.0.0.1:50051`]
-  - `--metrics-addr <ADDR>`: Optional Prometheus `/metrics` HTTP listen address (e.g. `0.0.0.0:9100`)
+  - `--metrics-addr <ADDR>`: Prometheus `/metrics` HTTP listen address [default: `127.0.0.1:9090`]
+  - `--tls` / `--mtls`: Enable server TLS or mutual TLS using the Internal Root CA (`--tls-san <HOST>` for extra SANs)
 - **`hecate-core tui`**: Launch interactive Ratatui dashboard.
 - **`hecate-core key`**:
-  - `create -a, --alias <ALIAS> [-t, --key-type <aes256gcm>]`: Generate a new KEK in the HSM.
-  - `rotate -i, --id <KEY_ID>`: Incrementally rotate an existing KEK to a new cryptographic version.
-  - `list`: Display all managed HSM keys, aliases, and active version numbers.
+  - `create -a, --alias <ALIAS> [-t, --key-type <aes256gcm|chacha20poly1305|hmacsha256>]`: Generate a new key in the HSM.
+  - `rotate -i, --id <KEY_ID>`: Rotate an existing key to a new active version (retaining prior versions for decrypt/unwrap/verify).
+  - `info -i, --id <KEY_ID>`: Show detailed metadata and retained versions for a key.
+  - `deactivate` / `compromise` / `destroy -i, --id <KEY_ID>`: Transition key lifecycle state or wipe all key material.
+  - `list`: Display all managed HSM keys, algorithms, versions, and states.
 - **`hecate-core policy`**:
   - `add --id <ID> --name <NAME> --target-path <PATH> --backing-path <PATH> --key-id <ID> [--deny-root] [--uids <UID1,UID2>] [--binary-hashes <SHA256,...>]`: Add or update a Guard Point policy.
+  - `add-rule --policy-id <ID> --rule-id <RID> --subject-type <uid|gid|user|binary_hash> --identifier <VAL> [--action <ACTION>] [--deny]`: Append a granular rule to an existing policy.
+  - `remove -i, --id <ID>`: Delete a Guard Point policy.
   - `list`: List all active Guard Point policies and assigned key IDs.
 - **`hecate-core agent`**:
   - `token --hostname <HOST> [-v, --validity-seconds <SECS>]`: Mint a One-Time Enrollment Token (OTET).
   - `list`: Show all enrolled agent nodes, certificate expiration, and compliance status.
-  - `revoke -i, --id <AGENT_ID>`: Instantly revoke an agent node's mTLS certificate.
+  - `revoke -i, --id <AGENT_ID> -r, --reason <REASON>`: Instantly revoke an agent node's access and push revocation over active streams.
 - **`hecate-core compliance`**: Inspect cluster-wide compliance status and posture telemetry.
-- **`hecate-core audit`**: Re-verify full SHA-256 hash chain proof across all immutable audit entries.
+- **`hecate-core audit`**: Re-verify full SHA-256 hash chain proof and filter entries with `--actor`, `--action`, and `--json`.
 - **`hecate-core backup`**:
-  - `create -o, --out <FILE.hct>`: Create an encrypted Disaster Recovery archive.
-  - `restore -f, --file <FILE.hct>`: Restore Vault state from an encrypted DR archive.
+  - `create -o, --out <FILE.hct> [-p, --passphrase <PASS>]`: Create a full encrypted Disaster Recovery archive (`HECATE_BACKUP_PASSPHRASE`).
+  - `restore -f, --file <FILE.hct> [-p, --passphrase <PASS>]`: Restore complete Core state from an encrypted DR archive.
+- **`hecate-core recovery`**:
+  - `verify-share -s, --share <HCT-SHR-...>`: Validate syntax and quorum metadata of a Shamir share.
+  - `reconstruct -s, --shares <S1,S2,...> [--new-passphrase <PASS>]`: Reconstruct the Master Key from $k$-of-$n$ shares, verify HSM unlock, and optionally re-key the vault.
 - **`hecate-core metrics`**:
-  - `-l, --listen <ADDR>`: HTTP listen address for Prometheus metrics scraping [default: `127.0.0.1:9100`]
+  - `-l, --listen <ADDR>`: Optional HTTP listen address for Prometheus metrics scraping (prints once to stdout when omitted).
 - **`hecate-core completions <SHELL>`**:
   - Generate shell completions for `bash`, `zsh`, `fish`, or `powershell`.
 
@@ -347,13 +359,14 @@ Options:
 Usage: hecate-agent [OPTIONS] <COMMAND>
 
 Commands:
-  enroll     Enroll the Agent with a Hecate Core cluster using an OTET
-  run        Run the Agent daemon loop (sync policies, heartbeat, compliance scan)
-  status     Show local Agent status, active Guard Points, and compliance health
-  protect    Encrypt a file into a Hecate Guarded envelope
-  unprotect  Decrypt a Hecate Guarded envelope file
-  exec       Execute a command within an authorized Guard Point access context
-  help       Print this message or the help of the given subcommand(s)
+  enroll       Enroll the Agent with a Hecate Core cluster using an OTET + local CSR
+  run          Run the Agent daemon loop (real-time StreamPolicies push, heartbeat, compliance)
+  status       Show local Agent status, active Guard Points, and compliance health
+  protect      Encrypt a file into a Hecate Guarded envelope (V2 passphrase or V3 Core HSM)
+  unprotect    Decrypt a Hecate Guarded envelope file (auto-detects V3 vs V2)
+  exec         Execute a command within an authorized Guard Point access context
+  completions  Generate shell auto-completion scripts (bash, zsh, fish, powershell)
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
   --config-dir <CONFIG_DIR>  Agent configuration directory [default: ~/.hecate-agent]
@@ -363,21 +376,24 @@ Options:
 
 #### Subcommand Details:
 - **`hecate-agent enroll`**:
-  - `-c, --core <URL>`: Hecate Core gRPC endpoint URL [e.g. `http://127.0.0.1:50051` or `https://core.corp.internal:50051`]
+  - `-c, --core <URL>`: Hecate Core gRPC endpoint URL (`http://...` or `https://...`)
   - `-t, --token <OTET_TOKEN>`: One-Time Enrollment Token generated by `hecate-core agent token`
+  - `--ca-cert <PATH>`: Optional Core Root CA PEM path (for `https://` TLS enrollment)
 - **`hecate-agent run`**:
-  - Runs in foreground/systemd service; continuously syncs Ed25519-signed policy envelopes and sends compliance heartbeats.
+  - Runs in foreground/systemd service; subscribes to `StreamPolicies` for real-time push policy updates & revocations (pass `--once` for a single sync + compliance cycle).
 - **`hecate-agent status`**:
-  - Displays agent ID, enrolled core endpoint, certificate validity, and locally cached Guard Point rules.
+  - Displays agent ID, enrolled core endpoint, CSR mTLS key state, certificate validity, and locally cached Guard Point rules.
 - **`hecate-agent protect`**:
   - `-s, --source <PATH>`: Source plaintext file to encrypt.
   - `-d, --dest <PATH>`: Destination ciphertext envelope file.
   - `-k, --key-id <KEY_ID>`: KEK identifier to bind.
-  - `-p, --passphrase <PASS>`: Optional encryption passphrase.
+  - `--use-core`: Wrap a fresh per-file random DEK via the enrolled Core HSM (`HECATE_GUARD_V3`).
+  - `-p, --passphrase <PASS>`: Optional offline encryption passphrase (`HECATE_GUARD_V2`).
 - **`hecate-agent unprotect`**:
-  - `-s, --source <PATH>`: Source ciphertext envelope file to decrypt.
+  - `-s, --source <PATH>`: Source ciphertext envelope file to decrypt (auto-detects `V3` HSM vs `V2` passphrase).
   - `-d, --dest <PATH>`: Destination plaintext output file.
-  - `-p, --passphrase <PASS>`: Optional decryption passphrase.
+  - `--use-core`: Explicitly unwrap `V3` DEK via Core HSM.
+  - `-p, --passphrase <PASS>`: Optional decryption passphrase (`V2`).
 - **`hecate-agent exec`**:
   - `-p, --path <PATH>`: Target Guard Point path.
   - `<COMMAND> [-- <ARGS>...]`: Command and arguments to execute under policy inspection.

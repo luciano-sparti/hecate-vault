@@ -1,23 +1,19 @@
 use crate::buffer::SecretBuffer;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use argon2::{Argon2, Params};
-use rand::{thread_rng, RngCore};
+use rand::{RngCore, thread_rng};
 
 pub const KEY_SIZE_256: usize = 32; // 256 bits
 
 /// Derive a 256-bit key from a passphrase using Argon2id with memory-hard parameters.
 pub fn derive_key_argon2id(passphrase: &SecretBuffer, salt: &[u8]) -> Result<SecretBuffer> {
     let mut derived_key = [0u8; KEY_SIZE_256];
-    
+
     // Argon2id parameters: 64MB memory, 3 iterations, 4 parallelism
     let params = Params::new(64 * 1024, 3, 4, Some(KEY_SIZE_256))
         .map_err(|e| anyhow!("Failed to configure Argon2 parameters: {}", e))?;
-    
-    let argon2 = Argon2::new(
-        argon2::Algorithm::Argon2id,
-        argon2::Version::V0x13,
-        params,
-    );
+
+    let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
 
     argon2
         .hash_password_into(passphrase.as_bytes(), salt, &mut derived_key)

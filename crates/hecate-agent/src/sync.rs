@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use hecate_crypto::verify_signature_hex;
 use hecate_protocol::policy::{GuardPointPolicy, SignedPolicyEnvelope};
 use prost::Message;
@@ -37,17 +37,25 @@ impl PolicySynchronizer {
             )?;
 
             if !is_valid {
-                return Err(anyhow!("Core policy envelope signature verification failed! Possible tamper attempt."));
+                return Err(anyhow!(
+                    "Core policy envelope signature verification failed! Possible tamper attempt."
+                ));
             }
 
-            if envelope.sequence_number <= self.last_sequence_number && self.last_sequence_number > 0 {
-                return Err(anyhow!("Replay attack or stale policy envelope detected (sequence: {})", envelope.sequence_number));
+            if envelope.sequence_number <= self.last_sequence_number
+                && self.last_sequence_number > 0
+            {
+                return Err(anyhow!(
+                    "Replay attack or stale policy envelope detected (sequence: {})",
+                    envelope.sequence_number
+                ));
             }
 
             self.last_sequence_number = envelope.sequence_number;
 
             let policy = GuardPointPolicy::decode(&envelope.policy_payload_bytes[..])?;
-            self.active_policies.insert(policy.policy_id.clone(), policy.clone());
+            self.active_policies
+                .insert(policy.policy_id.clone(), policy.clone());
             updated.push(policy);
         }
 
@@ -73,7 +81,9 @@ impl PolicySynchronizer {
     }
 
     pub fn get_policy_by_path(&self, path: &str) -> Option<&GuardPointPolicy> {
-        self.active_policies.values().find(|p| p.target_path == path)
+        self.active_policies
+            .values()
+            .find(|p| p.target_path == path)
     }
 }
 
@@ -120,19 +130,27 @@ mod tests {
         };
 
         // 1. Valid envelope applied
-        let applied = sync_engine.verify_and_apply_envelopes(&[envelope.clone()])?;
+        let applied = sync_engine.verify_and_apply_envelopes(std::slice::from_ref(&envelope))?;
         assert_eq!(applied.len(), 1);
         assert_eq!(sync_engine.get_policies().len(), 1);
         assert!(sync_engine.get_policy_by_path("/mnt/test").is_some());
 
         // 2. Replay attack rejection (same sequence number)
-        assert!(sync_engine.verify_and_apply_envelopes(&[envelope.clone()]).is_err());
+        assert!(
+            sync_engine
+                .verify_and_apply_envelopes(std::slice::from_ref(&envelope))
+                .is_err()
+        );
 
         // 3. Tampered payload rejection
         let mut tampered_envelope = envelope.clone();
         tampered_envelope.sequence_number = 2;
         tampered_envelope.policy_payload_bytes[0] ^= 0xFF;
-        assert!(sync_engine.verify_and_apply_envelopes(&[tampered_envelope]).is_err());
+        assert!(
+            sync_engine
+                .verify_and_apply_envelopes(&[tampered_envelope])
+                .is_err()
+        );
 
         // 4. Persistence roundtrip
         let dir = tempdir()?;

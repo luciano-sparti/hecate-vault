@@ -19,11 +19,20 @@ impl ComplianceAuditor {
         let is_mounted = target_exists;
 
         let (status, error_message) = if !target_exists {
-            ("NON_COMPLIANT".to_string(), "Target guard point path does not exist".to_string())
+            (
+                "NON_COMPLIANT".to_string(),
+                "Target guard point path does not exist".to_string(),
+            )
         } else if !backing_exists {
-            ("NON_COMPLIANT".to_string(), "Backing encrypted store does not exist".to_string())
+            (
+                "NON_COMPLIANT".to_string(),
+                "Backing encrypted store does not exist".to_string(),
+            )
         } else if violations_count > 0 {
-            ("NON_COMPLIANT".to_string(), format!("{} access violations detected", violations_count))
+            (
+                "NON_COMPLIANT".to_string(),
+                format!("{} access violations detected", violations_count),
+            )
         } else {
             ("COMPLIANT".to_string(), "".to_string())
         };

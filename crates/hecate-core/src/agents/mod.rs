@@ -1,8 +1,8 @@
-use anyhow::{anyhow, Result};
-use jiff::Timestamp;
+use anyhow::{Result, anyhow};
 use hecate_protocol::admin::AgentInfo;
 use hecate_protocol::agent::GuardPointCompliance;
-use rand::{thread_rng, RngCore};
+use jiff::Timestamp;
+use rand::{RngCore, thread_rng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -35,6 +35,12 @@ pub struct RegisteredAgent {
 pub struct AgentRegistry {
     tokens: HashMap<String, EnrollmentToken>,
     agents: HashMap<String, RegisteredAgent>,
+}
+
+impl Default for AgentRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AgentRegistry {
@@ -155,7 +161,9 @@ impl AgentRegistry {
             .get_mut(agent_id)
             .ok_or_else(|| anyhow!("Agent '{}' not registered", agent_id))?;
 
-        let has_violations = items.iter().any(|i| i.status != "COMPLIANT" || i.access_violations_count > 0);
+        let has_violations = items
+            .iter()
+            .any(|i| i.status != "COMPLIANT" || i.access_violations_count > 0);
         agent.compliance_status = if has_violations {
             "NON_COMPLIANT".to_string()
         } else {
@@ -217,22 +225,27 @@ mod tests {
         assert!(registry.validate_and_consume_token(&token.token).is_err());
 
         // 4. Register agent
-        let agent = registry.register_agent(agent_id.clone(), "node-prod-01".to_string(), "Linux x86_64".to_string());
+        let agent = registry.register_agent(
+            agent_id.clone(),
+            "node-prod-01".to_string(),
+            "Linux x86_64".to_string(),
+        );
         assert_eq!(agent.hostname, "node-prod-01");
         assert!(!agent.is_revoked);
         assert_eq!(agent.compliance_status, "COMPLIANT");
 
         // 5. Update compliance
-        registry.update_compliance(&agent.agent_id, vec![
-            GuardPointCompliance {
+        registry.update_compliance(
+            &agent.agent_id,
+            vec![GuardPointCompliance {
                 path: "/data".to_string(),
                 is_mounted: true,
                 is_encrypted: true,
                 access_violations_count: 0,
                 status: "COMPLIANT".to_string(),
                 error_message: String::new(),
-            }
-        ])?;
+            }],
+        )?;
 
         let updated = registry.get_registered_agent(&agent.agent_id).unwrap();
         assert_eq!(updated.compliance_status, "COMPLIANT");

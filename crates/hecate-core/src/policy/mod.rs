@@ -1,7 +1,7 @@
 use anyhow::Result;
-use jiff::Timestamp;
 use hecate_crypto::PolicySigner;
 use hecate_protocol::policy::{GuardPointPolicy, SignedPolicyEnvelope};
+use jiff::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -16,12 +16,22 @@ pub struct PolicyStore {
     sequence_number: u32,
 }
 
+impl Default for PolicyStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PolicyStore {
     pub fn new() -> Self {
         Self {
             policies: HashMap::new(),
             sequence_number: 0,
         }
+    }
+
+    pub fn sequence_number(&self) -> u32 {
+        self.sequence_number
     }
 
     pub fn load_or_create(path: &Path) -> Result<Self> {
@@ -140,7 +150,11 @@ mod tests {
         let mut sign_message = env.policy_payload_bytes.clone();
         sign_message.extend_from_slice(&env.timestamp.to_be_bytes());
         sign_message.extend_from_slice(&env.sequence_number.to_be_bytes());
-        let valid = verify_signature(&signer.verifying_key().to_bytes(), &sign_message, &env.core_signature)?;
+        let valid = verify_signature(
+            &signer.verifying_key().to_bytes(),
+            &sign_message,
+            &env.core_signature,
+        )?;
         assert!(valid);
 
         // 4. Remove policy

@@ -12,10 +12,10 @@
 
 ## 📋 Included Protocol Contracts
 
-- **`hsm.proto`**: HSM remote key operations (`WrapKey`, `UnwrapKey`, `RotateKey`, `GetMasterKeyStatus`).
+- **`hsm.proto`**: HSM remote key operations (`GenerateKey`, `WrapKey`, `UnwrapKey`, `Encrypt`, `Decrypt`, `RotateKey`, `GetKeyInfo`, `DestroyKey`).
 - **`policy.proto`**: Dynamic Guard Point policies, Ed25519-signed policy bundles, and monotonic revision counters.
-- **`agent.proto`**: One-Time Enrollment Token (OTET) registration, mTLS certificate exchange, and telemetry heartbeats.
-- **`admin.proto`**: Audit ledger streaming, Shamir $(k, n)$ disaster recovery unsealing, and compliance posture queries.
+- **`agent.proto`**: One-Time Enrollment Token (OTET) CSR registration, mTLS certificate exchange, `StreamPolicies` push feed, and telemetry heartbeats.
+- **`admin.proto`**: Audit ledger export with timestamp filtering, agent revocation, compliance posture queries, and Disaster Recovery backup/restore RPCs.
 
 ---
 
@@ -25,7 +25,7 @@ Add `hecate-protocol` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-hecate-protocol = "0.2.1"
+hecate-protocol = "0.4.0"
 ```
 
 ---
